@@ -1,0 +1,324 @@
+{
+  "name": "cave",
+  "nodes": [
+    {
+      "name": "dark",
+      "type": "node",
+      "x": 900,
+      "y": 500,
+      "w": 1800,
+      "h": 1000,
+      "z": -100,
+      "color": [
+        40,
+        40,
+        52
+      ]
+    },
+    {
+      "name": "rock_a",
+      "type": "node",
+      "x": 520,
+      "y": 800,
+      "w": 180,
+      "h": 120,
+      "z": 1,
+      "color": [
+        54,
+        54,
+        68
+      ]
+    },
+    {
+      "name": "rock_b",
+      "type": "node",
+      "x": 1260,
+      "y": 820,
+      "w": 220,
+      "h": 100,
+      "z": 1,
+      "color": [
+        50,
+        50,
+        64
+      ]
+    },
+    {
+      "name": "rock_c",
+      "type": "node",
+      "x": 880,
+      "y": 700,
+      "w": 120,
+      "h": 70,
+      "z": 1,
+      "color": [
+        58,
+        58,
+        72
+      ]
+    },
+    {
+      "name": "ground",
+      "type": "node",
+      "x": 900,
+      "y": 946,
+      "w": 1800,
+      "h": 68,
+      "z": 0,
+      "body": "static",
+      "color": [
+        62,
+        62,
+        78
+      ],
+      "shapes": [
+        {
+          "name": "top",
+          "kind": "rect",
+          "w": 1800,
+          "h": 68
+        }
+      ]
+    },
+    {
+      "name": "wall_left",
+      "type": "node",
+      "x": 14,
+      "y": 500,
+      "w": 28,
+      "h": 1000,
+      "z": 0,
+      "body": "static",
+      "color": [
+        52,
+        52,
+        66
+      ],
+      "shapes": [
+        {
+          "name": "wall",
+          "kind": "rect",
+          "w": 28,
+          "h": 1000
+        }
+      ]
+    },
+    {
+      "name": "wall_right",
+      "type": "node",
+      "x": 1786,
+      "y": 500,
+      "w": 28,
+      "h": 1000,
+      "z": 0,
+      "body": "static",
+      "color": [
+        52,
+        52,
+        66
+      ],
+      "shapes": [
+        {
+          "name": "wall",
+          "kind": "rect",
+          "w": 28,
+          "h": 1000
+        }
+      ]
+    },
+    {
+      "name": "stalactite1",
+      "type": "node",
+      "x": 420,
+      "y": 330,
+      "w": 44,
+      "h": 220,
+      "z": 1,
+      "color": [
+        58,
+        58,
+        74
+      ]
+    },
+    {
+      "name": "stalactite2",
+      "type": "node",
+      "x": 1120,
+      "y": 330,
+      "w": 56,
+      "h": 220,
+      "z": 1,
+      "color": [
+        58,
+        58,
+        74
+      ]
+    },
+    {
+      "name": "stalactite3",
+      "type": "node",
+      "x": 1480,
+      "y": 330,
+      "w": 36,
+      "h": 220,
+      "z": 1,
+      "color": [
+        58,
+        58,
+        74
+      ]
+    },
+    {
+      "name": "torch1",
+      "type": "node",
+      "x": 300,
+      "y": 800,
+      "w": 16,
+      "h": 44,
+      "z": 2,
+      "color": [
+        110,
+        84,
+        56
+      ]
+    },
+    {
+      "name": "flame1",
+      "type": "node",
+      "x": 300,
+      "y": 766,
+      "w": 26,
+      "h": 30,
+      "z": 3,
+      "color": [
+        240,
+        168,
+        70
+      ]
+    },
+    {
+      "name": "torch2",
+      "type": "node",
+      "x": 1500,
+      "y": 800,
+      "w": 16,
+      "h": 44,
+      "z": 2,
+      "color": [
+        110,
+        84,
+        56
+      ]
+    },
+    {
+      "name": "flame2",
+      "type": "node",
+      "x": 1500,
+      "y": 766,
+      "w": 26,
+      "h": 30,
+      "z": 3,
+      "color": [
+        240,
+        168,
+        70
+      ]
+    },
+    {
+      "name": "chest",
+      "type": "area",
+      "x": 900,
+      "y": 892,
+      "w": 64,
+      "h": 52,
+      "z": 6,
+      "tag": "宝箱",
+      "color": [
+        226,
+        190,
+        78
+      ],
+      "shapes": [
+        {
+          "name": "trigger",
+          "kind": "rect",
+          "w": 76,
+          "h": 64,
+          "trigger": true,
+          "solid": false
+        }
+      ],
+      "children": [
+        {
+          "name": "lid",
+          "type": "node",
+          "x": 0,
+          "y": -20,
+          "w": 64,
+          "h": 14,
+          "z": 1,
+          "color": [
+            246,
+            208,
+            96
+          ]
+        },
+        {
+          "name": "tag",
+          "type": "label",
+          "x": 0,
+          "y": -62,
+          "z": 2,
+          "text": "宝箱",
+          "textSize": 16,
+          "textColor": [
+            246,
+            220,
+            150
+          ]
+        }
+      ]
+    },
+    {
+      "name": "door_exit",
+      "type": "area",
+      "x": 1700,
+      "y": 828,
+      "w": 64,
+      "h": 144,
+      "z": 5,
+      "tag": "field",
+      "color": [
+        150,
+        156,
+        186
+      ],
+      "shapes": [
+        {
+          "name": "gate",
+          "kind": "rect",
+          "w": 64,
+          "h": 144,
+          "trigger": true,
+          "solid": false
+        }
+      ],
+      "children": [
+        {
+          "name": "tag",
+          "type": "label",
+          "x": 0,
+          "y": -96,
+          "z": 1,
+          "text": "出口 →",
+          "textSize": 17,
+          "textColor": [
+            200,
+            208,
+            230
+          ]
+        }
+      ]
+    }
+  ]
+}

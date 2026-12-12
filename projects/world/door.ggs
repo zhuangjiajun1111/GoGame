@@ -1,0 +1,31 @@
+// 门：同一个脚本挂到 4 个门节点上（door_field / door_town / door_cave / door_exit）
+// 门自己不知道通向哪里，它问世界总管 world："我该去哪？"
+//   let info = callOn(findNode("world"), "doorInfo", me.name);
+// 这就是「访问另一个节点、调用它脚本里的函数、取回返回值」的完整例子。
+
+let cool = 0;
+
+fn use(who) {
+    if (cool > 0) return false;
+    let info = callOn(findNode("world"), "doorInfo", me.name);
+    if (!info) return false;
+    cool = 1.0;
+    // 先把玩家放到目标场景的落点，再切场景（changeScene 下一帧才生效）
+    setGlobalPos(who, info.px, info.py);
+    setVelocity(who, 0, 0);
+    changeScene(info.target);
+    callOn(findNode("world"), "note", "进入 " + callOn(findNode("world"), "sceneTitle", info.target));
+    return true;
+}
+
+function onEnter(self, other) {
+    if (other.name == "player") use(other);
+}
+
+setup() {
+    onBodyEnter(me, onEnter);
+}
+
+loop() {
+    if (cool > 0) cool = cool - dt();
+}

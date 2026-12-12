@@ -195,6 +195,22 @@
     h.push('<pre>// player.ggs\nsetup() {\n    automove(me, 280);\n}\n\nloop() {\n    automove(me, 280);\n}</pre>');
     h.push('<p>脚本之间要串数据，用 <code>setShared(键, 值)</code> / <code>getShared(键, 默认值)</code>。' +
       '各自的全局变量是隔离的，这样多个角色不会互相踩。</p>');
+    h.push('<h4>一个脚本绑多个节点</h4>');
+    h.push('<p>十个一模一样的史莱姆不用写十个脚本。检查器里把绑定节点填成多个（或在 ' +
+      '<code>project.json</code> 里写 <code>"actors": ["slime_a", "slime_b"]</code>），' +
+      '引擎会为每个节点建<b>独立实例</b>：代码共享，全局变量和 <code>me</code> 各是各的，' +
+      '用 <code>me.name</code> 区分行为。</p>');
+    h.push('<h4>在别的节点上调函数（callOn）</h4>');
+    h.push('<p>要「让别的角色做事」并拿回结果，用 <code>callOn(节点, "函数名", 参数...)</code>，' +
+      '等价写法 <code>节点.call("函数名", ...)</code>。它在目标节点的脚本实例里<b>同步</b>执行，' +
+      '<code>me</code> 是它自己：</p>');
+    h.push('<pre>// player.ggs：撞到史莱姆，扣它 6 点血，读回剩余血量\n' +
+      'let m = findNode("slime_a");\nif (m && overlaps(me, m)) {\n' +
+      '    let left = callOn(m, "hit", 6);\n    print("还剩 " + left + " 点血");\n}</pre>');
+    h.push('<p>查关系：<code>scriptOf(节点)</code> 绑的哪个文件 · <code>hasFunc(节点, "fn")</code> ' +
+      '有没有这个函数 · <code>funcsOf(节点)</code> 全部函数名 · ' +
+      '<code>nodesWithScript("npc.ggs")</code> 所有绑了它的节点。' +
+      '目标不存在 / 没这个函数 / 递归超 32 层都返回 <code>null</code>，不报错。</p>');
     h.push('<h4>一帧是怎么跑的</h4>');
     h.push('<pre>换场景 → 输入 → 节点更新 → 物理求解 → 各脚本 loop() → 画节点树 → 画碰撞箱 → UI 层 → 碰撞事件</pre>');
     h.push('<h4>常用函数</h4>');
@@ -208,6 +224,8 @@
       '<tr><td>changeScene("关卡名")</td><td>跳到另一份 .scene</td></tr>' +
       '<tr><td>automove(节点, 速度)</td><td>方向键控制移动</td></tr>' +
       '<tr><td>me</td><td>本脚本绑定的节点</td></tr>' +
+      '<tr><td>callOn(节点, "fn")</td><td>调别的节点脚本里的函数，拿返回值</td></tr>' +
+      '<tr><td>nodesWithScript("x.ggs")</td><td>所有绑了这个脚本的节点</td></tr>' +
       '<tr><td>setShared / getShared</td><td>跨脚本共享数据</td></tr>' +
       '<tr><td>every(秒, 函数)</td><td>定时调用</td></tr>' +
       '<tr><td>wake f() / await f()</td><td>并行 / 等待</td></tr>' +
@@ -220,6 +238,12 @@
     h.push('<h4>快捷键</h4>');
     h.push('<p><code>F5</code> 运行 · <code>Ctrl+S</code> 保存 · <code>Ctrl+Enter</code> 运行 · ' +
       '<code>Ctrl+Z</code> 撤销 · <code>Ctrl+空格</code> 补全</p>');
+    h.push('<h4>想看更多</h4>');
+    h.push('<p>项目目录的 <code>docs/</code> 下：<br>' +
+      '<b>使用说明.md</b> 从零上手（界面、绑定、跨节点调用、大世界示例）<br>' +
+      '<b>语言手册.md</b> 语法、协程、多脚本<br>' +
+      '<b>函数参考.md</b> 184 个内置函数速查<br>' +
+      '示例项目推荐先跑 <code>world</code>（三个场景的大世界）。</p>');
     host.innerHTML = h.join('');
     host.dataset.filled = '1';
   }

@@ -1,0 +1,8 @@
+// player.ggs
+setup() {
+    player = actor("")
+}
+
+loop() {
+    autobackgroundmove(player,)
+}

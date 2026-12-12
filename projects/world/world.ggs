@@ -1,0 +1,44 @@
+// 世界总管：全局规则、提示、传送表
+// 绑在常驻节点 world 上（项目根节点树里的节点，不属于任何场景，切场景不会被删）
+
+let noteText = "";
+let noteTime = -99;
+
+// 屏幕底部滚动提示（HUD 每帧来取）
+fn note(msg) {
+    noteText = msg;
+    noteTime = time();
+    print("[世界] " + msg);
+    return true;
+}
+
+fn noteNow() {
+    if (time() - noteTime > 4) return "";
+    return noteText;
+}
+
+// 门 → 目标场景 + 落点坐标
+// door.ggs 里用 callOn(world, "doorInfo", 门名) 拿到这个对象
+// 注意：scene 是语言关键字，所以字段名用 target
+fn doorInfo(name) {
+    if (name == "door_field") return { target: "field", px: 180, py: 860 };
+    if (name == "door_town")  return { target: "town",  px: 1600, py: 860 };
+    if (name == "door_cave")  return { target: "cave",  px: 180, py: 860 };
+    if (name == "door_exit")  return { target: "field", px: 1600, py: 860 };
+    return null;
+}
+
+fn sceneTitle(name) {
+    if (name == "town") return "城镇";
+    if (name == "field") return "野外";
+    if (name == "cave") return "洞穴";
+    return name;
+}
+
+setup() {
+    setGravity(0, 1650);
+    note("A / D 或方向键移动，空格跳跃；走进金色门可以换场景");
+}
+
+loop() {
+}

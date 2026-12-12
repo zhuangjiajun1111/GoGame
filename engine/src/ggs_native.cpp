@@ -1112,6 +1112,75 @@ static Value n_findNode(VM& vm, std::vector<Value>& a) {
     return nodeVal(r);
 }
 
+// ---------------- 脚本绑定与「调用别的节点」 ----------------
+// 一个节点可以挂一个脚本（project.json 里 files[].actor / files[].actors），
+// callOn 就是在这个节点自己的 VM 里同步执行它的一个函数，相当于 A 节点调用 B 节点的方法。
+static Value n_scriptOf(VM& vm, std::vector<Value>& a) {
+    Node* n = argNode(vm, a, 0);
+    if (!n) return vStr("");
+    ScriptUnit* u = EN.unitOfNode(n->id);
+    if (u && !u->path.empty()) return vStr(u->path);
+    return vStr(n->script);
+}
+
+static Value n_hasFunc(VM& vm, std::vector<Value>& a) {
+    Node* n = argNode(vm, a, 0);
+    if (!n) return vBool(false);
+    ScriptUnit* u = EN.unitOfNode(n->id);
+    if (!u || !u->compiled) return vBool(false);
+    return vBool(u->chunk.findFunc(argS(a, 1)) >= 0);
+}
+
+static Value n_funcsOf(VM& vm, std::vector<Value>& a) {
+    Node* n = argNode(vm, a, 0);
+    Value r = vArr();
+    if (!n) return r;
+    ScriptUnit* u = EN.unitOfNode(n->id);
+    if (!u || !u->compiled) return r;
+    GArr* g = asArr(r);
+    for (size_t i = 0; i < u->chunk.funcs.size(); i++) g->v.push_back(vStr(u->chunk.funcs[i].name));
+    return r;
+}
+
+static Value n_callOn(VM& vm, std::vector<Value>& a) {
+    Node* n = argNode(vm, a, 0);
+    if (!n || a.size() < 2) return vNull();
+    Engine& E = EN;
+    int uidx = E.unitIndexOfNode(n->id);
+    if (uidx < 0) return vNull();
+    ScriptUnit* u = E.units[uidx];
+    if (!u || !u->vm || !u->compiled) return vNull();
+    int fi = u->chunk.findFunc(argS(a, 1));
+    if (fi < 0) return vNull();
+    // 递归保护：A 调 B、B 又调 A 时不至于把栈打爆
+    if (E.callDepth >= 32) return vNull();
+    std::vector<Value> args;
+    for (size_t i = 2; i < a.size(); i++) args.push_back(a[i]);
+    int saveUnit = E.activeUnit;
+    E.activeUnit = uidx;
+    E.callDepth++;
+    bool ok = false;
+    Value r = u->vm->callNow(fi, args, &ok);
+    E.callDepth--;
+    E.activeUnit = saveUnit;
+    return ok ? r : vNull();
+}
+
+static Value n_nodesWithScript(VM& vm, std::vector<Value>& a) {
+    std::string want = argS(a, 0);
+    Value r = vArr();
+    GArr* g = asArr(r);
+    for (size_t i = 1; i < EN.nodes.size(); i++) {
+        Node* n = EN.nodes[i];
+        if (!n || n->id == 0 || !n->alive) continue;   // 场景切换后旧节点只是标记删除
+        ScriptUnit* u = EN.unitOfNode(n->id);
+        std::string sp = u ? u->path : n->script;
+        if (!want.empty() && sp == want) g->v.push_back(vHandle(n->id, H_ACTOR));
+    }
+    (void)vm;
+    return r;
+}
+
 static Value n_nodeName(VM& vm, std::vector<Value>& a) {
     Node* n = argNode(vm, a, 0);
     return vStr(n ? n->name : "");
@@ -1631,10 +1700,10 @@ static Value n_currentScene(VM& vm, std::vector<Value>& a) {
 
 static Value n_reloadScene(VM& vm, std::vector<Value>& a) {
     (void)a;
-    std::string err;
-    if (!EN.loadScene(EN.sceneName, err)) { EN.setError("重新加载场景失败：" + err); return vBool(false); }
+    // 走 pendingScene，下一帧开头统一处理：先清任务再重建节点，避免任务里还拿着旧句柄
+    EN.unit().pendingScene = EN.sceneName.empty() ? std::string() : EN.sceneName;
     (void)vm;
-    return vBool(true);
+    return vBool(!EN.sceneName.empty());
 }
 
 static Value n_addScene(VM& vm, std::vector<Value>& a) {
@@ -1826,6 +1895,11 @@ static const NativeDef TABLE[] = {
     {"nodeType", 1, 1, "nodeType(节点)", "节点类型：node/actor/area/label/camera", n_nodeType},
     {"nodePath", 1, 1, "nodePath(节点)", "节点在树里的完整路径", n_nodePath},
     {"isInTree", 1, 1, "isInTree(节点)", "节点是否还挂在树上", n_isInTree},
+    {"scriptOf", 1, 1, "scriptOf(节点)", "这个节点绑定的脚本文件（没绑返回空串）", n_scriptOf},
+    {"hasFunc", 2, 2, "hasFunc(节点, 函数名)", "这个节点的脚本里有没有这个函数", n_hasFunc},
+    {"funcsOf", 1, 1, "funcsOf(节点)", "这个节点的脚本里所有函数名（数组）", n_funcsOf},
+    {"callOn", 2, 9, "callOn(节点, 函数名, 参数...)", "在别的节点的脚本里调用函数并取回返回值", n_callOn},
+    {"nodesWithScript", 1, 1, "nodesWithScript(脚本文件)", "所有绑了这个脚本的节点（数组）", n_nodesWithScript},
     {"reparent", 2, 3, "reparent(节点, 新父, 保持位置)", "换父节点", n_reparent},
     {"cloneNode", 1, 2, "cloneNode(节点, 深度)", "复制一个节点（含碰撞箱和子节点）", n_cloneNode},
     {"setGlobalPos", 3, 3, "setGlobalPos(节点, x, y)", "按世界坐标定位（会换算成父空间）", n_setGlobalPos},
@@ -2016,6 +2090,16 @@ static bool nodeFieldGet(Engine* e, Node* a, const std::string& name, Value& out
     if (name == "image") { out = a->img >= 0 ? vStr(e->images[a->img]->path) : vStr(""); return true; }
     if (name == "text") { out = vStr(a->text); return true; }
     if (name == "textSize") { out = vNum(a->textSize); return true; }
+    if (name == "color" || name == "fillColor") {
+        if (!a->fillColor) { out = vNull(); return true; }
+        Value arr = vArr();
+        GArr* g = asArr(arr);
+        g->v.push_back(vInt((a->fillColor >> 16) & 255));
+        g->v.push_back(vInt((a->fillColor >> 8) & 255));
+        g->v.push_back(vInt(a->fillColor & 255));
+        g->v.push_back(vInt((a->fillColor >> 24) & 255));
+        out = arr; return true;
+    }
     if (name == "visible") { out = vBool(a->visible); return true; }
     if (name == "alive") { out = vBool(a->alive); return true; }
     if (name == "solid") { out = vBool(a->solid); return true; }
@@ -2158,6 +2242,21 @@ static bool nodeFieldSet(Engine* e, Node* a, const std::string& name, const Valu
     if (name == "tag") { a->tag = valToStr(val); return true; }
     if (name == "text") { a->text = valToStr(val); return true; }
     if (name == "textSize") { a->textSize = toNum(val); return true; }
+    if (name == "color" || name == "fillColor") {
+        if (val.t == V_ARR) {
+            GArr* g = asArr(val);
+            int r = g && g->v.size() > 0 ? (int)toNum(g->v[0]) : 255;
+            int gg = g && g->v.size() > 1 ? (int)toNum(g->v[1]) : 255;
+            int b = g && g->v.size() > 2 ? (int)toNum(g->v[2]) : 255;
+            int al = g && g->v.size() > 3 ? (int)toNum(g->v[3]) : 255;
+            a->fillColor = rgba(r, gg, b, al);
+        } else {
+            uint32_t c = (uint32_t)toNum(val);
+            if ((c >> 24) == 0) c |= 0xFF000000u;
+            a->fillColor = c;
+        }
+        return true;
+    }
     if (name == "visible") { a->visible = isTruthy(val); return true; }
     if (name == "solid") { a->solid = isTruthy(val); return true; }
     if (name == "body") {
@@ -2253,6 +2352,28 @@ bool engineCallMethod(VM* vm, const Value& recv, const std::string& name,
             out = vNull(); return true;
         }
         if (name == "setPos" || name == "pos") { a->x = argN(args, 0); a->y = argN(args, 1); out = vNull(); return true; }
+        if (name == "call" || name == "callOn") {
+            // 节点.call("函数名", 参数...)：等价于 callOn(节点, 函数名, 参数...)
+            if (args.empty() || !vm) return false;
+            std::vector<Value> aa;
+            aa.push_back(vHandle(a->id, H_ACTOR));
+            for (size_t i = 0; i < args.size(); i++) aa.push_back(args[i]);
+            out = n_callOn(*vm, aa);
+            return true;
+        }
+        if (name == "scriptOf") {
+            std::vector<Value> aa; aa.push_back(vHandle(a->id, H_ACTOR));
+            out = n_scriptOf(*vm, aa); return true;
+        }
+        if (name == "hasFunc") {
+            std::vector<Value> aa; aa.push_back(vHandle(a->id, H_ACTOR));
+            if (!args.empty()) aa.push_back(args[0]);
+            out = n_hasFunc(*vm, aa); return true;
+        }
+        if (name == "funcsOf") {
+            std::vector<Value> aa; aa.push_back(vHandle(a->id, H_ACTOR));
+            out = n_funcsOf(*vm, aa); return true;
+        }
         if (name == "jump" || name == "addForce") { a->vy = argN(args, 0, -300); a->useGravity = true; out = vNull(); return true; }
         if (name == "destroy" || name == "remove" || name == "free") { e->removeNode(a->id); out = vNull(); return true; }
         if (name == "setImage") {

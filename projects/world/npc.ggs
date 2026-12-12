@@ -1,0 +1,52 @@
+// NPC / 史莱姆：同一个脚本挂到 4 个节点上
+// project.json 里：{ "path": "npc.ggs", "actors": ["elder", "kid", "slime_a", "slime_b"] }
+// 每个节点一份独立实例：me 不同、下面的全局变量各自一份（就像「脚本是类、节点是实例」）
+
+let homeX = 0;
+let phase = 0;
+let hp = 30;
+let isMob = false;
+
+// ---- 给别的节点调用 ----
+fn speak(text) {
+    callOn(findNode("world"), "note", me.name + "：" + text);
+    return true;
+}
+
+fn hit(dmg) {
+    hp = hp - dmg;
+    if (hp <= 0) {
+        me.visible = false;
+        return true;
+    }
+    return false;
+}
+
+fn hpLeft() {
+    return hp;
+}
+
+// ---- 生命周期 ----
+setup() {
+    homeX = me.x;
+    isMob = me.tag == "史莱姆";
+    if (isMob) {
+        me.z = 6;
+    } else {
+        // 村民站着不动，玩家走近时说话
+        onBodyEnter(me, onMeet);
+    }
+}
+
+function onMeet(self, other) {
+    if (other.name != "player") return;
+    if (me.name == "elder") speak("往右边那扇金色的门走，就是野外了，小心史莱姆。");
+    else speak("你好呀！听说洞穴深处有个宝箱。");
+}
+
+loop() {
+    if (!isMob) return;
+    // 史莱姆原地左右晃
+    phase = phase + dt() * 1.7;
+    me.x = homeX + sin(phase) * 70;
+}

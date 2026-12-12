@@ -1,0 +1,78 @@
+{
+  "name": "test",
+  "engine": "1.0.0",
+  "window": {
+    "width": 960,
+    "height": 600,
+    "title": "test",
+    "fps": 60
+  },
+  "background": {
+    "image": "",
+    "mode": "repeat"
+  },
+  "splash": {
+    "text": "",
+    "duration": 0,
+    "fade": 0.3
+  },
+  "encrypt": true,
+  "files": [
+    {
+      "path": "main.ggs",
+      "actor": "",
+      "bc": ""
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n85",
+      "name": "player",
+      "type": "actor",
+      "x": 480,
+      "y": 300,
+      "angle": 0,
+      "z": 0,
+      "alpha": 1,
+      "scale": 1,
+      "visible": true,
+      "fixedScreen": false,
+      "image": "hero.png",
+      "script": "",
+      "tag": "",
+      "w": 0,
+      "h": 0,
+      "body": "area",
+      "mass": 1,
+      "restitution": 0,
+      "friction": 0.2,
+      "gravityScale": 1,
+      "solid": false,
+      "speed": 0,
+      "text": "",
+      "textSize": 16,
+      "textColor": "",
+      "shapes": [
+        {
+          "id": "s86",
+          "name": "body",
+          "kind": "rect",
+          "w": 32,
+          "h": 32,
+          "r": 16,
+          "ox": 0,
+          "oy": 0,
+          "angle": 0,
+          "enabled": true,
+          "solid": true,
+          "trigger": false,
+          "layer": 1,
+          "mask": 2147483647
+        }
+      ],
+      "children": [],
+      "scene": ""
+    }
+  ],
+  "startScene": ""
+}

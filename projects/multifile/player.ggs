@@ -8,7 +8,6 @@ setup() {
 }
 
 loop() {
-    automove(me, 280);
     let coin = findActor("drifter");
     if (coin) {
         if (collide(me, coin)) {

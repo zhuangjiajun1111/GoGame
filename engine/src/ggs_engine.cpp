@@ -25,13 +25,13 @@ Node::Node()
       onFloor(false), onWall(false), onCeiling(false), floorNx(0), floorNy(0),
       img(-1), w(32), h(32), animCols(1), animRows(1), animFrame(0), animCount(1),
       animFPS(8), animTime(0), animLoop(true), flipSign(0), textSize(16), textColor(0xFFFFFFFF),
-      unit(0), fromScene(false) {}
+      fillColor(0), unit(0), fromScene(false) {}
 
 Engine::Engine()
     : winW(800), winH(600), created(false), createdNow(false), wantQuit(false), needRestart(false),
       fixedDt(-1), vTime(0), title("GoGame"), targetFPS(60), minFrameTime(1.0 / 60),
       frameCount(0), startTime(0), now(0), dt(0), timeScale(1), bgColor(0xFF101018),
-      autoClear(true), activeUnit(0), compiled(false), running(false), paused(false),
+      autoClear(true), activeUnit(0), callDepth(0), compiled(false), running(false), paused(false),
       nextNodeId(1), heroId(0), nextShapeId(1), physDirty(true),
       gravityX(0), gravityY(0), physicsIterations(4), physicsSubSteps(4), maxFallSpeed(3000),
       camX(0), camY(0), camActive(false), camSmooth(true), camLerpSpeed(8), camNode(0),
@@ -549,9 +549,10 @@ void Engine::updatePhysics() {
                 Node* na = getNode(c.a);
                 Node* nb = getNode(c.b);
                 if (!na || !nb) continue;
-                bool solidA = sa->solid && !sa->trigger;
-                bool solidB = sb->solid && !sb->trigger;
-                if (!solidA && !solidB) continue;      // 纯触发区，不推开
+                // 触发区只用来发事件：不推、不挡、不反弹
+                if (sa->trigger || sb->trigger) continue;
+                bool solidA = sa->solid;
+                bool solidB = sb->solid;
                 double ia = solidA ? nodeInvMass(na) : 0;
                 double ib = solidB ? nodeInvMass(nb) : 0;
                 double total = ia + ib;
@@ -758,8 +759,13 @@ void Engine::drawNode(Node* n, double shx, double shy) {
             fbDrawImage(fb, tmp, px - dw / 2, py - dh / 2, sxx, syy, ga, al,
                         n->flipSign != 0, false, 0, 0, 0, 0);
         }
-    } else if (n->type == "actor") {
-        uint32_t c = rgba(90, 160, 240, 230);
+    } else if (n->type == "actor" || n->type == "node" || n->type == "area") {
+        // 无图节点画成色块：场景里用 color 字段配色（地板、墙、树、门…）
+        uint32_t c;
+        if (n->fillColor) c = n->fillColor;
+        else if (n->type == "area") c = rgba(80, 220, 220, 110);
+        else if (n->type == "node") c = rgba(70, 78, 100, 235);
+        else c = rgba(90, 160, 240, 230);
         double bw = n->w * sxx, bh = n->h * syy;
         if (bw > 0 && bh > 0) fbFillRect(fb, px - bw / 2, py - bh / 2, bw, bh, c, al);
     }
@@ -775,11 +781,34 @@ void Engine::drawTree() {
         shy = ((rand() % 200) / 100.0 - 1.0) * k;
     }
     struct Ctx { Engine* e; double shx, shy; };
+    // 同级按 z 稳定排序（根节点也排，这样脚本里设 me.z 就能盖住场景物件）
+    std::vector<int> ord;
+    struct Sorter {
+        Engine* e;
+        void operator()(std::vector<int>& v) const {
+            for (size_t i = 1; i < v.size(); i++) {
+                int key = v[i];
+                Node* kn = e->getNode(key);
+                size_t j = i;
+                while (j > 0) {
+                    Node* pn = e->getNode(v[j - 1]);
+                    int pz = pn ? pn->z : 0;
+                    int kz = kn ? kn->z : 0;
+                    if (pz <= kz) break;
+                    v[j] = v[j - 1];
+                    j--;
+                }
+                v[j] = key;
+            }
+        }
+    } sortKids;
+    sortKids.e = this;
     // 迭代式深度优先，避免深层嵌套递归爆栈
     std::vector<int> stack;
     Node* root = getNode(0);
-    stack.assign(root->children.rbegin(), root->children.rend());
-    std::vector<int> ord;
+    ord = root->children;
+    sortKids(ord);
+    stack.assign(ord.rbegin(), ord.rend());
     while (!stack.empty()) {
         int id = stack.back();
         stack.pop_back();
@@ -788,20 +817,7 @@ void Engine::drawTree() {
         drawNode(n, shx, shy);
         // 子节点排序后入栈（倒序，保证弹出时是正的）
         ord = n->children;
-        for (size_t i = 1; i < ord.size(); i++) {
-            int key = ord[i];
-            Node* kn = getNode(key);
-            size_t j = i;
-            while (j > 0) {
-                Node* pn = getNode(ord[j - 1]);
-                int pz = pn ? pn->z : 0;
-                int kz = kn ? kn->z : 0;
-                if (pz <= kz) break;
-                ord[j] = ord[j - 1];
-                j--;
-            }
-            ord[j] = key;
-        }
+        sortKids(ord);
         for (size_t i = ord.size(); i > 0; i--) stack.push_back(ord[i - 1]);
     }
 }
@@ -1053,21 +1069,40 @@ void Engine::initVMs() {
     }
 }
 
+// 把脚本单元和它负责的节点对上。切换场景后节点会被重建，id 变了，
+// 所以这个函数要能反复调用：按名字重新查，查不到就把 actorId 清 0
+// （表示当前场景里没有这个节点，它的 loop 会跳过）。
 void Engine::bindUnitActors() {
     for (size_t i = 0; i < units.size(); i++) {
         ScriptUnit* u = units[i];
-        if (u->actorName.empty() || !u->vm) continue;
-        if (!u->actorId) {
-            Node* a = getActorByName(u->actorName);
-            if (!a) {
-                a = addNode("actor", u->actorName, 0);
-            }
+        if (u->actorName.empty() || !u->vm) { u->actorId = 0; continue; }
+        Node* a = getActorByName(u->actorName);
+        if (a) {
             u->actorId = a->id;
             if (a->script.empty()) a->script = u->path;
+            if ((int)u->vm->globals.size() > GGS_ME_SLOT)
+                u->vm->globals[GGS_ME_SLOT] = vHandle(u->actorId, H_ACTOR);
+        } else {
+            u->actorId = 0;
+            if ((int)u->vm->globals.size() > GGS_ME_SLOT)
+                u->vm->globals[GGS_ME_SLOT] = vNull();
         }
-        if ((int)u->vm->globals.size() > GGS_ME_SLOT)
-            u->vm->globals[GGS_ME_SLOT] = vHandle(u->actorId, H_ACTOR);
     }
+}
+
+// 节点 -> 脚本单元。一个脚本文件可以挂多个节点（files[].actors），
+// 每个实例是一个独立 VM，所以这里按 actorId 反查，不能按文件名找。
+int Engine::unitIndexOfNode(int nodeId) const {
+    if (nodeId <= 0) return -1;
+    for (size_t i = 0; i < units.size(); i++) {
+        if (units[i] && units[i]->actorId == nodeId) return (int)i;
+    }
+    return -1;
+}
+
+ScriptUnit* Engine::unitOfNode(int nodeId) {
+    int i = unitIndexOfNode(nodeId);
+    return i < 0 ? 0 : units[i];
 }
 
 void Engine::spawnTaskIn(int uidx, int fidx, std::vector<Value>& args) {
@@ -1111,6 +1146,18 @@ void Engine::goScene(const std::string& name) {
 }
 
 void Engine::applyPendingScene() {
+    bool any = false;
+    for (size_t i = 0; i < units.size(); i++)
+        if (units[i] && !units[i]->pendingScene.empty()) any = true;
+    if (!any) return;
+    // 换场景会重建节点，旧任务里存的节点句柄会失效，先统一清掉所有任务，
+    // 让每个脚本从新场景的 loop 重新开始（全局数据用 setShared 保留）。
+    for (size_t i = 0; i < units.size(); i++) {
+        if (!units[i] || !units[i]->vm) continue;
+        units[i]->vm->killAll();
+        units[i]->loopTaskId = 0;
+        units[i]->sceneTime = 0;
+    }
     for (size_t i = 0; i < units.size(); i++) {
         ScriptUnit* u = units[i];
         if (u->pendingScene.empty()) continue;
@@ -1119,6 +1166,22 @@ void Engine::applyPendingScene() {
         int save = activeUnit;
         activeUnit = (int)i;
         goScene(nm);
+        activeUnit = save;
+    }
+    // 新场景里的节点是重建的，挂在它们身上的脚本要重新 setup
+    // （重新注册碰撞回调、重新读 tag/初始坐标），相当于节点的「重新就绪」。
+    for (size_t i = 0; i < units.size(); i++) {
+        ScriptUnit* u = units[i];
+        if (!u->compiled || !u->vm || u->actorId == 0) continue;
+        Node* a = getNode(u->actorId);
+        if (!a || !a->fromScene) continue;
+        int si = u->chunk.findFunc("setup");
+        if (si < 0) continue;
+        int save = activeUnit;
+        activeUnit = (int)i;
+        std::vector<Value> noargs;
+        spawnTask(si, noargs);
+        u->vm->runFrame();
         activeUnit = save;
     }
 }
@@ -1159,6 +1222,9 @@ void Engine::start() {
         pendingSceneName.clear();
     }
 
+    // 第一轮：只跑各单元的 __init（全局变量初始化）。
+    // 放在所有 setup 之前，这样任何一个 setup 里 callOn 别的节点时，
+    // 对方的状态已经就绪，不会读到还没初始化的全局变量。
     for (size_t i = 0; i < units.size(); i++) {
         ScriptUnit* u = units[i];
         if (!u->compiled || !u->vm) continue;
@@ -1168,11 +1234,18 @@ void Engine::start() {
                 u->vm->globals[GGS_ME_SLOT] = vHandle(u->actorId, H_ACTOR);
         }
         u->curScene = u->scenes.empty() ? -1 : 0;
-
-        int ii = u->chunk.findFunc("__init");
-        if (ii >= 0) { std::vector<Value> a; spawnTask(ii, a); }
         u->vm->now = 0;
-        u->vm->runFrame();
+        int ii = u->chunk.findFunc("__init");
+        if (ii >= 0) { std::vector<Value> a; spawnTask(ii, a); u->vm->runFrame(); }
+    }
+
+    // 第二轮：setup / 场景 setup
+    for (size_t i = 0; i < units.size(); i++) {
+        ScriptUnit* u = units[i];
+        if (!u->compiled || !u->vm) continue;
+        // 绑的节点不在当前场景（比如野外的史莱姆，启动场景是城镇）：不跑它的 setup
+        if (!u->actorName.empty() && u->actorId == 0) continue;
+        activeUnit = (int)i;
 
         int si = u->chunk.findFunc("setup");
         if (si >= 0) { std::vector<Value> a; spawnTask(si, a); u->vm->runFrame(); }
@@ -1352,6 +1425,8 @@ void Engine::frame() {
     for (size_t i = 0; i < units.size(); i++) {
         ScriptUnit* u = units[i];
         if (!u->compiled || !u->vm) continue;
+        // 绑了节点但当前场景里没有它（比如城里的大门，在野外场景不存在）：这一帧不跑
+        if (!u->actorName.empty() && u->actorId == 0) continue;
         activeUnit = (int)i;
         u->sceneTime += dt;
         u->vm->now = now;
@@ -1424,7 +1499,7 @@ void Engine::callSceneHook(const std::string& hook) {
 }
 
 // 从 JSON 递归建节点
-static bool buildNodesFromJson(Engine& e, const JVal& arr, int parent, std::string& err, int depth) {
+static bool buildNodesFromJson(Engine& e, const JVal& arr, int parent, std::string& err, int depth, bool fromScene) {
     if (!arr.isArr()) return true;
     if (depth > 8) { err = "场景嵌套太深（最多 8 层）"; return false; }
     for (int i = 0; i < arr.size(); i++) {
@@ -1434,7 +1509,7 @@ static bool buildNodesFromJson(Engine& e, const JVal& arr, int parent, std::stri
         std::string name = o.str("name", "");
         Node* n = e.addNode(type, name, parent);
         if (!n) continue;
-        n->fromScene = true;
+        n->fromScene = fromScene;
         n->x = o.num("x", 0);
         n->y = o.num("y", 0);
         n->angle = o.num("angle", 0);
@@ -1492,6 +1567,27 @@ static bool buildNodesFromJson(Engine& e, const JVal& arr, int parent, std::stri
                 n->textColor = rgba((v >> 16) & 255, (v >> 8) & 255, v & 255, 255);
             }
         }
+        // 色块颜色：场景里的地板/墙/树/门都用它上色
+        const JVal* fc = o.get("color");
+        if (fc) {
+            uint32_t c = 0;
+            if (fc->isArr() && fc->size() >= 3) {
+                int ca = fc->size() >= 4 ? (int)fc->at(3).n : 255;
+                c = rgba((int)fc->at(0).n, (int)fc->at(1).n, (int)fc->at(2).n, ca);
+            } else if (fc->isNum()) {
+                c = (uint32_t)fc->n;
+                if ((c >> 24) == 0) c |= 0xFF000000u;
+            } else if (fc->t == JVal::STR) {
+                std::string cs = fc->s;
+                uint32_t v = 0;
+                if (!cs.empty() && cs[0] == '#') v = (uint32_t)strtoul(cs.c_str() + 1, 0, 16);
+                else if (cs.size() > 2 && cs[0] == '0' && (cs[1] == 'x' || cs[1] == 'X'))
+                    v = (uint32_t)strtoul(cs.c_str() + 2, 0, 16);
+                else v = (uint32_t)strtoul(cs.c_str(), 0, 0);
+                c = rgba((v >> 16) & 255, (v >> 8) & 255, v & 255, 255);
+            }
+            n->fillColor = c;
+        }
         int layer = (int)o.num("layer", 1);
         // 形状
         const JVal* shp = o.get("shapes");
@@ -1526,13 +1622,13 @@ static bool buildNodesFromJson(Engine& e, const JVal& arr, int parent, std::stri
                 std::string e2;
                 if (jsonParse(text, subRoot, e2)) {
                     const JVal* sarr = subRoot.get("nodes");
-                    if (sarr) buildNodesFromJson(e, *sarr, n->id, e2, depth + 1);
+                    if (sarr) buildNodesFromJson(e, *sarr, n->id, e2, depth + 1, true);
                 }
             }
         }
         const JVal* ch = o.get("children");
         if (ch && ch->isArr()) {
-            if (!buildNodesFromJson(e, *ch, n->id, err, depth + 1)) return false;
+            if (!buildNodesFromJson(e, *ch, n->id, err, depth + 1, fromScene)) return false;
         }
     }
     return true;
@@ -1543,7 +1639,7 @@ bool Engine::instantiateSceneJson(const std::string& text, int parent, std::stri
     if (!jsonParse(text, root, err)) return false;
     const JVal* arr = root.get("nodes");
     if (!arr) { err = "场景文件里没有 nodes"; return false; }
-    if (!buildNodesFromJson(*this, *arr, parent, err, 0)) return false;
+    if (!buildNodesFromJson(*this, *arr, parent, err, 0, true)) return false;
     if (outRoot) *outRoot = parent;
     return true;
 }
@@ -1553,7 +1649,7 @@ bool Engine::buildNodesFromProject(const std::string& jsonText, const char* key,
     if (!jsonParse(jsonText, root, err)) return false;
     const JVal* arr = root.get(key);
     if (!arr || !arr->isArr()) return true;   // 没有这个键就当没节点
-    return buildNodesFromJson(*this, *arr, parent, err, 0);
+    return buildNodesFromJson(*this, *arr, parent, err, 0, false);
 }
 
 bool Engine::loadScene(const std::string& name, std::string& err) {
@@ -1570,6 +1666,8 @@ bool Engine::loadScene(const std::string& name, std::string& err) {
     sceneName = name;
     sceneFile = used;
     if (!instantiateSceneJson(text, 0, err, 0)) return false;
+    // 场景里的节点是新建的，重新把脚本单元绑到同名节点上（me 跟着更新）
+    bindUnitActors();
     callSceneHook("enter");
     callSceneHook("setup");
     return true;

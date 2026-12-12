@@ -186,6 +186,7 @@ class Runner(object):
 
 RUNNER = Runner()
 SYMBOLS_CACHE = [None]
+SYMBOLS_MTIME = [None]
 AST_CACHE = {}
 SHOT_CACHE = {}
 
@@ -449,7 +450,14 @@ def apply_node_op(doc, body, files=None):
         hit = False
         for f in files:
             if f.get('path') == path:
-                f['actor'] = new_name
+                # 这个文件已经绑了多个节点（files[].actors）：并进去，别覆盖掉整组
+                acts = f.get('actors')
+                if isinstance(acts, list) and acts:
+                    if new_name and new_name not in acts:
+                        acts.append(new_name)
+                    f['actor'] = ''
+                else:
+                    f['actor'] = new_name
                 hit = True
         if not hit:
             files.append({'path': path, 'actor': new_name, 'bc': ''})
@@ -1013,8 +1021,9 @@ class Handler(BaseHTTPRequestHandler):
                 for f in m['files']:
                     if f['path'] == old:
                         f['path'] = new
-                for x in m['actors']:
-                    if x.get('script') == old:
+                # 节点上的 script 引用要跟着改（1.0 的 actors 已在 read_manifest 里迁移掉）
+                for x in m.get('nodes', []):
+                    if isinstance(x, dict) and x.get('script') == old:
                         x['script'] = new
                 write_manifest(d, m)
             return self._json({'ok': True})
@@ -1199,11 +1208,18 @@ def project_files(proj_dir):
 
 
 def player_symbols():
-    if SYMBOLS_CACHE[0] is not None:
+    # 缓存按 ggplayer.exe 的 mtime 失效：重新编译引擎后补全和函数库能立刻看到新函数，
+    # 不用重启编辑器
+    try:
+        stamp = os.path.getmtime(PLAYER)
+    except OSError:
+        stamp = 0
+    if SYMBOLS_CACHE[0] is not None and SYMBOLS_MTIME[0] == stamp:
         return SYMBOLS_CACHE[0]
     try:
         rc, out = run_capture([PLAYER, '--symbols'], None, 30)
         SYMBOLS_CACHE[0] = json.loads(out)
+        SYMBOLS_MTIME[0] = stamp
     except Exception:
         SYMBOLS_CACHE[0] = []
     return SYMBOLS_CACHE[0]

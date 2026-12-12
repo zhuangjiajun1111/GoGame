@@ -1,0 +1,79 @@
+// 玩家：绑定常驻节点 player（在 project.json 的 nodes 里，切场景不会被删）
+// 别的脚本可以通过 findNode("player") 找到我，再用 callOn(我, "函数名", 参数) 调用下面这些函数
+
+let speed = 300;
+let hp = 100;
+let maxHp = 100;
+let hurtCd = 0;
+
+// ---- 给别的节点调用的接口 ----
+fn hpNow() {
+    return hp;
+}
+
+fn hpPercent() {
+    return hp * 100 / maxHp;
+}
+
+fn heal(n) {
+    hp = min(maxHp, hp + n);
+    return hp;
+}
+
+fn damage(n) {
+    hp = hp - n;
+    if (hp < 0) hp = 0;
+    if (hp <= 0) {
+        hp = maxHp;
+        callOn(findNode("world"), "note", "你倒下了……回到城镇休息");
+        setGlobalPos(me, 220, 860);
+        changeScene("town");
+    }
+    return hp;
+}
+
+fn warpTo(x, y) {
+    setGlobalPos(me, x, y);
+    setVelocity(me, 0, 0);
+    return true;
+}
+
+// ---- 每帧控制 ----
+setup() {
+    setBody(me, "dynamic");
+    me.gravityScale = 1;
+    me.z = 10;
+}
+
+loop() {
+    let vx = 0;
+    if (key("a") || key("left")) vx = -speed;
+    if (key("d") || key("right")) vx = speed;
+    setVelocity(me, vx, me.vy);
+    if (keyPressed("space") && isOnFloor(me)) setVelocity(me, vx, -560);
+
+    if (hurtCd > 0) hurtCd = hurtCd - dt();
+
+    // 碰到史莱姆：自己掉血、被弹开，同时调用史莱姆自己的 hit()
+    if (hurtCd <= 0) {
+        let mobs = nodesWithScript("npc.ggs");
+        for (let m in mobs) {
+            if (!m.visible) continue;
+            if (m.tag != "史莱姆") continue;
+            if (me.distanceTo(m) > 46) continue;
+            damage(8);
+            hurtCd = 1.2;
+            me.vx = (me.gx < m.gx) ? -300 : 300;
+            me.vy = -260;
+            callOn(m, "hit", 6);
+            callOn(findNode("world"), "note", "被史莱姆撞到，-8 HP");
+            break;
+        }
+    }
+
+    // 摄像机跟随玩家，但钳制在世界范围内，边上不会露出黑边
+    let tx = clamp(me.gx, 480, 1320);
+    let ty = clamp(me.gy, 300, 700);
+    setCamera(cameraX() + (tx - cameraX()) * min(1, dt() * 12),
+              cameraY() + (ty - cameraY()) * min(1, dt() * 12));
+}

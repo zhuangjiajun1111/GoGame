@@ -71,6 +71,7 @@ struct Node {
     std::string text;
     double textSize;
     uint32_t textColor;
+    uint32_t fillColor;      // 无图时画方块的颜色；0 = 按类型取默认色
 
     // ---- 关系 ----
     std::vector<int> shapes; // 挂在这个节点上的碰撞箱 id
@@ -244,6 +245,7 @@ struct Engine {
     // 脚本单元
     std::vector<ScriptUnit*> units;
     int activeUnit;
+    int callDepth;                 // callOn 嵌套深度（防递归调用炸栈）
     bool compiled;
     bool running;
     bool paused;
@@ -336,6 +338,10 @@ struct Engine {
     void setChunk(const Chunk& c);
     void spawnTaskIn(int uidx, int fidx, std::vector<Value>& args);
     void bindUnitActors();
+    // 这个节点由哪个脚本单元控制（找不到返回 -1）。一个脚本可挂多个节点，
+    // 所以按节点 id 反查，而不是按脚本文件名。
+    int unitIndexOfNode(int nodeId) const;
+    ScriptUnit* unitOfNode(int nodeId);
 
     void initVMs();
     bool compileSource(const std::string& src, std::string& err);

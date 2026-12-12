@@ -1,0 +1,37 @@
+// HUD：绑定常驻节点 hud（label + fixedScreen，不受摄像机影响）
+// 界面上所有东西都用 uiRect / uiText 画：它们进的是引擎的「UI 层」，
+// 在场景与所有节点画完之后才刷上去，所以永远在最上面。
+
+fn fmt(n) {
+    return str(int(n));
+}
+
+loop() {
+    let wd = findNode("world");
+    let p = findNode("player");
+    if (!p) return;
+
+    let hp = callOn(p, "hpNow");
+    let pct = callOn(p, "hpPercent");
+
+    // 左上：血条
+    uiRect(16, 16, 356, 58, 14, 18, 28, true);
+    uiRect(16, 16, 356, 58, 74, 92, 124, false);
+    uiText("HP", 28, 26, 15, 210, 220, 240);
+    uiRect(66, 30, 208, 18, 50, 40, 44, true);
+    uiRect(66, 30, 208 * pct / 100, 18, 96, 202, 124, true);
+    uiText(fmt(hp) + " / 100", 284, 26, 14, 224, 234, 252);
+
+    // 右上：场景名与坐标
+    let title = callOn(wd, "sceneTitle", currentScene());
+    uiText(title + "  " + fmt(p.gx) + ", " + fmt(p.gy), 700, 24, 15, 170, 196, 230);
+
+    // 底部：世界总管的提示（4 秒内有效）
+    let note = callOn(wd, "noteNow");
+    if (note != "") {
+        uiRect(16, 512, 700, 42, 14, 18, 28, true);
+        uiText(note, 28, 524, 15, 236, 224, 168);
+    }
+
+    uiText("A / D 移动    空格 跳    走进金色门换场景", 16, 570, 13, 176, 192, 218);
+}

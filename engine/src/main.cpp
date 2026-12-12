@@ -246,7 +246,10 @@ struct ProjCfg {
     std::string splashImage, splashText;
     double splashDur, splashFade;
     bool encrypt;
-    struct F { std::string path, bc, actor; };
+    struct F {
+        std::string path, bc, actor;
+        std::vector<std::string> actors;   // 一个脚本挂多个节点（每个节点一份独立实例）
+    };
     std::vector<F> files;
     std::string rawJson;      // project.json 原文（节点树复用同一套解析）
     bool hasNodes;            // 用了新的 nodes 树结构
@@ -330,6 +333,14 @@ static bool loadProjectCfg(const std::string& dir, ProjCfg& cfg, std::string& er
             e.path = f.str("path");
             e.bc = f.str("bc");
             e.actor = f.str("actor");
+            // 可选：一个脚本控制多个节点，比如 ai.ggs 挂到 npc_a/npc_b/npc_c
+            const JVal* as = f.get("actors");
+            if (as && as->isArr()) {
+                for (int k = 0; k < as->size(); k++) {
+                    std::string nm = (as->at(k).t == JVal::STR) ? as->at(k).s : "";
+                    if (!nm.empty()) e.actors.push_back(nm);
+                }
+            }
             if (!e.path.empty() || !e.bc.empty()) cfg.files.push_back(e);
         }
     }
@@ -416,30 +427,36 @@ static void showSplash(Engine& e, const ProjCfg& cfg) {
 
 // ---------------------------------------------------------------- 运行
 // 把项目里的脚本装进引擎：优先用打包好的字节码（发布版），否则现场编译源码
+// 一个文件可以绑多个节点（files[].actors）：每个节点一个独立 ScriptUnit + VM，
+// 它们共用同一份代码、各有自己的 me 和全局变量，相当于「脚本是类、节点是实例」。
 static bool attachScripts(Engine& e, const ProjCfg& cfg, std::string& err) {
     for (size_t i = 0; i < cfg.files.size(); i++) {
         const ProjCfg::F& f = cfg.files[i];
-        std::string data;
-        ScriptUnit* u = e.addUnit(f.path.empty() ? f.bc : f.path, f.actor);
-        if (!f.bc.empty() && bundleRead(f.bc, data)) {
-            if (!chunkDeserialize(u->chunk, data)) {
-                err = "字节码损坏：" + f.bc;
+        std::vector<std::string> names = f.actors;
+        if (names.empty()) names.push_back(f.actor);   // 没绑节点也要有 1 个单元（全局脚本）
+        for (size_t k = 0; k < names.size(); k++) {
+            std::string data;
+            ScriptUnit* u = e.addUnit(f.path.empty() ? f.bc : f.path, names[k]);
+            if (!f.bc.empty() && bundleRead(f.bc, data)) {
+                if (!chunkDeserialize(u->chunk, data)) {
+                    err = "字节码损坏：" + f.bc;
+                    return false;
+                }
+                u->compiled = true;
+                u->scenes = u->chunk.scenes;
+                e.compiled = true;
+                continue;
+            }
+            if (!bundleRead(f.path, data)) {
+                err = "找不到脚本：" + f.path;
                 return false;
             }
-            u->compiled = true;
-            u->scenes = u->chunk.scenes;
-            e.compiled = true;
-            continue;
-        }
-        if (!bundleRead(f.path, data)) {
-            err = "找不到脚本：" + f.path;
-            return false;
-        }
-        std::string e1;
-        if (!e.compileUnit(*u, data, e1)) {
-            u->error = e1;
-            err = f.path + "：" + e1;
-            return false;
+            std::string e1;
+            if (!e.compileUnit(*u, data, e1)) {
+                u->error = e1;
+                err = f.path + "：" + e1;
+                return false;
+            }
         }
     }
     return true;
@@ -739,10 +756,19 @@ static std::string manifestJson(const ProjCfg& cfg, const std::vector<std::strin
     s += "  \"files\": [\n";
     for (size_t i = 0; i < cfg.files.size(); i++) {
         const ProjCfg::F& f = cfg.files[i];
-        snprintf(buf, sizeof(buf), "    { \"path\": \"%s\", \"bc\": \"%s\", \"actor\": \"%s\" }%s\n",
+        snprintf(buf, sizeof(buf), "    { \"path\": \"%s\", \"bc\": \"%s\", \"actor\": \"%s\"",
                  jsonEscape(f.path).c_str(), jsonEscape(f.bc).c_str(),
-                 jsonEscape(f.actor).c_str(), i + 1 < cfg.files.size() ? "," : "");
+                 jsonEscape(f.actor).c_str());
         s += buf;
+        if (!f.actors.empty()) {
+            s += ", \"actors\": [";
+            for (size_t k = 0; k < f.actors.size(); k++) {
+                s += "\"" + jsonEscape(f.actors[k]) + "\"";
+                if (k + 1 < f.actors.size()) s += ", ";
+            }
+            s += "]";
+        }
+        s += (i + 1 < cfg.files.size()) ? " },\n" : " }\n";
     }
     s += "  ],\n";
     if (cfg.hasNodes) {
@@ -1080,7 +1106,9 @@ int main(int argc, char** argv) {
         applyProjectSettings(engine, cfg);
         engine.start();
         int n = atoi(argv[3]);
-        for (int i = 0; i < n; i++) engine.frame();
+        // 也要走 halPump：这样 GGS_TEST_KEYS 的按键回放在截图模式下同样生效，
+        // 可以截到「走了一段路之后」的画面
+        for (int i = 0; i < n; i++) { halPump(); engine.frame(); }
         if (!engine.scriptError.empty()) printf("运行错误：%s\n", engine.scriptError.c_str());
         bool ok = ggsPngEncodeFile(argv[2], engine.fb);
         engine.shutdown();

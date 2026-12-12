@@ -1,0 +1,25 @@
+// 宝箱：触发区 + 调用玩家脚本里的 heal()
+// 这一段演示「A 节点的脚本 → 调 B 节点的脚本函数 → 拿到返回值」
+
+let opened = false;
+
+fn open(who) {
+    if (opened) return false;
+    opened = true;
+    let left = callOn(who, "heal", 35);
+    callOn(findNode("world"), "note", "打开宝箱：回复 35 HP，现在 " + left + " 点");
+    return true;
+}
+
+function onEnter(self, other) {
+    if (other.name == "player") open(other);
+}
+
+setup() {
+    onBodyEnter(me, onEnter);
+}
+
+loop() {
+    if (opened) me.color = [92, 92, 104];
+    else me.color = [226, 190, 78];
+}

@@ -1,0 +1,148 @@
+{
+  "name": "world",
+  "window": {
+    "width": 960,
+    "height": 600,
+    "title": "大世界：节点、脚本与场景",
+    "fps": 60
+  },
+  "background": {
+    "color": [
+      26,
+      34,
+      52
+    ]
+  },
+  "files": [
+    {
+      "path": "world.ggs",
+      "actor": "world",
+      "bc": ""
+    },
+    {
+      "path": "player.ggs",
+      "actor": "player",
+      "bc": ""
+    },
+    {
+      "path": "hud.ggs",
+      "actor": "hud",
+      "bc": ""
+    },
+    {
+      "path": "npc.ggs",
+      "actor": "",
+      "bc": "",
+      "actors": [
+        "elder",
+        "kid",
+        "slime_a",
+        "slime_b"
+      ]
+    },
+    {
+      "path": "door.ggs",
+      "actor": "",
+      "bc": "",
+      "actors": [
+        "door_field",
+        "door_town",
+        "door_cave",
+        "door_exit"
+      ]
+    },
+    {
+      "path": "chest.ggs",
+      "actor": "chest",
+      "bc": ""
+    }
+  ],
+  "nodes": [
+    {
+      "name": "world",
+      "type": "node",
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0,
+      "z": 0
+    },
+    {
+      "name": "player",
+      "type": "actor",
+      "x": 220,
+      "y": 870,
+      "w": 36,
+      "h": 60,
+      "z": 10,
+      "body": "dynamic",
+      "mass": 1,
+      "friction": 0.25,
+      "tag": "玩家",
+      "shapes": [
+        {
+          "name": "body",
+          "kind": "rect",
+          "w": 30,
+          "h": 40,
+          "ox": 0,
+          "oy": -8
+        },
+        {
+          "name": "feet",
+          "kind": "rect",
+          "w": 34,
+          "h": 16,
+          "ox": 0,
+          "oy": 22
+        }
+      ],
+      "children": [
+        {
+          "name": "head",
+          "type": "node",
+          "x": 0,
+          "y": -22,
+          "w": 22,
+          "h": 20,
+          "z": 1,
+          "color": [
+            246,
+            214,
+            170
+          ]
+        },
+        {
+          "name": "eye",
+          "type": "node",
+          "x": 6,
+          "y": -24,
+          "w": 5,
+          "h": 5,
+          "z": 2,
+          "color": [
+            40,
+            40,
+            50
+          ]
+        }
+      ],
+      "color": [
+        66,
+        100,
+        168
+      ]
+    },
+    {
+      "name": "hud",
+      "type": "label",
+      "x": 0,
+      "y": 0,
+      "z": 1000,
+      "fixedScreen": true,
+      "text": "",
+      "textSize": 18
+    }
+  ],
+  "startScene": "town"
+}
