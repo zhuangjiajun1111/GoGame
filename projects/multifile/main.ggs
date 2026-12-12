@@ -1,0 +1,15 @@
+// 主脚本：窗口、背景、HUD
+// 它不绑定角色，只负责“全局的事”。
+// 注意：各脚本的全局变量互相隔离，要串数据用 setShared / getShared。
+
+setup() {
+    setBackground("bg.png");
+    bgMode("repeat", 0.5);
+}
+
+loop() {
+    let hits = getShared("hits", 0);
+    uiText("多脚本项目：每个 .ggs 管自己的角色", 24, 18, 20, 235, 242, 255);
+    uiText("方向键 / WASD 移动小人 · 碰到金币 +1", 24, 46, 16, 150, 175, 205);
+    uiText("得分 " + hits, 24, 82, 28, 255, 220, 120);
+}

@@ -1,0 +1,32 @@
+// 按键示例 —— 验证方向键与自定义键位
+// 方向键 / WASD 移动小蓝球；空格 / J / 上 都算"跳跃"（bindKey 绑定的）
+
+let hero;
+let jumpCount = 0;
+
+setup() {
+    createWindow(640, 480, "按键示例");
+    setBackground("bg.png");            // 平铺背景
+    hero = actor("hero.png", 320, 300);
+    automove(hero, 240);                // 方向键 + WASD 都能走
+
+    // 把三个键绑成同一个动作
+    bindKey("跳跃", "space", "j", "up");
+    print("跳跃绑定到：" + keysOf("跳跃").join(","));
+    print("左移绑定到：" + moveKeysOf("left").join(","));
+
+    // 想让玩家自己改键？存 / 读它
+    // saveKeys("keys.txt");
+    // loadKeys("keys.txt");
+}
+
+loop() {
+    if (keyPressed("跳跃")) {
+        jumpCount = jumpCount + 1;
+        sound("jump.wav");
+    }
+
+    uiText("按住：" + pressedKeys().join("+"), 16, 14, 18, 255, 255, 255);
+    uiText("方向键 / WASD 移动，空格 / J / 上 = 跳跃", 16, 44, 16, 150, 175, 205);
+    uiText("跳跃次数：" + jumpCount, 16, 72, 20, 255, 220, 120);
+}

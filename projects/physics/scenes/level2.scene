@@ -1,0 +1,24 @@
+{
+  "name": "level2",
+  "nodes": [
+    {
+      "name": "ground", "type": "actor", "x": 480, "y": 560, "w": 900, "h": 40,
+      "body": "static",
+      "shapes": [ { "name": "top", "kind": "rect", "w": 900, "h": 40 } ]
+    },
+    {
+      "name": "shelf", "type": "actor", "x": 300, "y": 380, "w": 260, "h": 22,
+      "body": "static", "angle": -12,
+      "shapes": [ { "name": "top", "kind": "rect", "w": 260, "h": 22, "angle": 0 } ]
+    },
+    {
+      "name": "shelf2", "type": "actor", "x": 700, "y": 300, "w": 200, "h": 22,
+      "body": "static", "angle": 9,
+      "shapes": [ { "name": "top", "kind": "rect", "w": 200, "h": 22 } ]
+    },
+    {
+      "name": "gate", "type": "area", "x": 480, "y": 500, "w": 160, "h": 80,
+      "shapes": [ { "name": "zone", "kind": "circle", "r": 70, "trigger": true } ]
+    }
+  ]
+}

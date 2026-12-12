@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoGame Studio</title>
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ================= 菜单栏 ================= -->
+  <header id="menubar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" width="20" height="20"><rect x="2" y="6" width="20" height="13" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.5" cy="12.5" r="1.6" fill="currentColor"/><circle cx="15.5" cy="12.5" r="1.6" fill="currentColor"/><path d="M9 4.5h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <span>GoGame <b>Studio</b></span>
+    </div>
+    <nav id="menus">
+      <div class="menu" data-menu="file">文件</div>
+      <div class="menu" data-menu="edit">编辑</div>
+      <div class="menu" data-menu="project">项目</div>
+      <div class="menu" data-menu="run">运行</div>
+      <div class="menu" data-menu="help">帮助</div>
+    </nav>
+    <div class="spacer"></div>
+    <div class="proj-pill" id="projPill" title="当前项目">
+      <span class="dot"></span><span id="projPillName">未打开项目</span>
+    </div>
+  </header>
+
+  <!-- ================= 工具栏 ================= -->
+  <div id="toolbar">
+    <button class="tb primary" id="btnRun" title="运行整个项目 (F5)">
+      <svg viewBox="0 0 24 24" width="14" height="14"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>
+      <span>运行</span>
+    </button>
+    <button class="tb" id="btnRunFile" title="只运行当前脚本 (Ctrl+F5)">只跑当前</button>
+    <button class="tb" id="btnStop" title="停止">
+      <svg viewBox="0 0 24 24" width="13" height="13"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+      <span>停止</span>
+    </button>
+    <div class="sep"></div>
+    <button class="tb" id="btnCheck" title="检查语法">检查</button>
+    <button class="tb" id="btnShot" title="跑 30 帧截一张图，在视口里预览">预览截图</button>
+    <div class="sep"></div>
+    <div class="dd" id="ddExport">
+      <button class="tb" id="btnExport" title="导出发布版">
+        <svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 3v11m0 0l-4-4m4 4l4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>导出</span><span class="caret">▾</span>
+      </button>
+      <div class="dd-menu">
+        <div class="dd-item" data-mode="single">导出单文件 exe<span>字节码 + 加密，一个文件拷走就能玩</span></div>
+        <div class="dd-item" data-mode="folder">导出文件夹<span>exe + game.pak，适合发到网盘</span></div>
+      </div>
+    </div>
+    <div class="sep"></div>
+    <button class="tb" id="btnFolder" title="打开项目文件夹">
+      <svg viewBox="0 0 24 24" width="14" height="14"><path d="M3 7h6l2 2h10v10H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="spacer"></div>
+    <span class="tb-hint" id="tbHint">F5 运行 · Ctrl+S 保存</span>
+  </div>
+
+  <!-- ================= 主区域 ================= -->
+  <main id="main">
+
+    <!-- 左：场景 / 文件 -->
+    <aside id="leftDock" class="dock">
+      <div class="dock-tabs" id="leftTabs">
+        <div class="dt active" data-ltab="scene">场景</div>
+        <div class="dt" data-ltab="files">文件</div>
+      </div>
+      <div class="dock-body">
+        <div class="lview" id="sceneView">
+          <div class="sceneBar">
+            <select id="sceneSelect" title="正在编辑的场景文件"></select>
+            <button class="mini" id="btnSceneAdd" title="新建场景">+</button>
+            <button class="mini" id="btnSceneOps" title="场景操作">⋯</button>
+          </div>
+          <div class="tree" id="sceneTree"></div>
+          <div class="dock-actions">
+            <button class="mini" id="btnAddNode" title="新建节点">+ 节点</button>
+            <button class="mini" id="btnAddScript" title="新建脚本">+ 脚本</button>
+          </div>
+        </div>
+        <div class="lview hidden" id="filesView">
+          <div class="tree" id="fileTree"></div>
+          <div class="dock-actions">
+            <button class="mini" id="btnUpload" title="上传素材">↑ 素材</button>
+            <button class="mini" id="btnNewFile" title="新建文件">+ 文件</button>
+          </div>
+        </div>
+      </div>
+      <div class="dock-section">
+        <div class="ds-head"><span>项目</span><button class="mini" id="btnNewProject" title="新建项目">+</button></div>
+        <div class="projList" id="projectList"></div>
+      </div>
+    </aside>
+
+    <div class="vsplit" id="splitL"></div>
+
+    <!-- 中：视图区 -->
+    <section id="center">
+      <div id="tabbar">
+        <div class="ctab active" data-tab="viewport">
+          <span>视口</span>
+        </div>
+        <div class="spacer"></div>
+        <button class="mini ghost" id="btnCloseAllTabs" title="关闭所有脚本标签">✕</button>
+      </div>
+
+      <div id="viewStack">
+        <!-- 视口 -->
+        <div id="viewViewport" class="view">
+          <div class="vp-toolbar">
+            <span class="vp-title">场景视口</span>
+            <div class="spacer"></div>
+            <button class="mini on" id="vpShapes" title="显示碰撞箱">碰撞箱</button>
+            <button class="mini" id="vpGrid" title="显示网格">网格</button>
+            <button class="mini" id="vpFit" title="适应窗口">适应</button>
+            <span class="vp-zoom" id="vpZoom">100%</span>
+          </div>
+          <div class="vp-canvas-wrap" id="vpWrap">
+            <canvas id="vpCanvas"></canvas>
+            <div class="vp-empty" id="vpEmpty">还没有节点<br><span>点左侧「+ 节点」新建一个</span></div>
+          </div>
+        </div>
+
+        <!-- 脚本 -->
+        <div id="viewScript" class="view hidden">
+          <div class="scriptBar">
+            <div class="seg" id="modeSeg">
+              <button class="on" data-mode="code">代码</button>
+              <button data-mode="blocks">积木</button>
+              <button data-mode="split">分屏</button>
+            </div>
+            <div class="spacer"></div>
+            <label class="bind">绑定节点
+              <select id="bindActor"><option value="">（不绑定）</option></select>
+            </label>
+            <span class="script-state" id="scriptState"></span>
+          </div>
+          <div class="editorSplit" id="editorSplit">
+            <div class="editorPane" id="monacoHost"></div>
+            <div class="gutter-v" id="splitE"></div>
+            <div class="editorPane" id="blocklyHost">
+              <div class="blockly-tools">
+                <input id="blockSearch" placeholder="搜索积木…">
+                <button class="mini" id="btnBlockReload" title="从代码重新生成积木">↻ 从代码刷新</button>
+              </div>
+              <div id="blocklyDiv"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="vsplit" id="splitR"></div>
+
+    <!-- 右：检查器 -->
+    <aside id="rightDock" class="dock">
+      <div class="dock-tabs"><div class="dt active">检查器</div></div>
+      <div class="dock-body" id="inspector"></div>
+    </aside>
+  </main>
+
+  <div class="hsplit" id="splitB"></div>
+
+  <!-- ================= 底部：输出 / 问题 / 素材库 / Git / 帮助 ================= -->
+  <footer id="bottomDock">
+    <div class="dock-tabs" id="bottomTabs">
+      <div class="dt active" data-btab="out">输出</div>
+      <div class="dt" data-btab="problem">问题</div>
+      <div class="dt" data-btab="assets">函数库</div>
+      <div class="dt" data-btab="lib">素材库</div>
+      <div class="dt" data-btab="git">Git</div>
+      <div class="dt" data-btab="help">帮助</div>
+      <div class="spacer"></div>
+      <span class="runstate" id="runState">就绪</span>
+      <button class="mini" id="btnClearOut">清空</button>
+    </div>
+    <div class="dock-body">
+      <div class="bview" id="outView"><div class="console" id="consoleBody"></div></div>
+      <div class="bview hidden" id="problemView"><div class="console" id="problemBody"></div></div>
+      <div class="bview hidden" id="assetsView">
+        <div class="fnbar"><input id="fnSearch" placeholder="搜索函数（中英文都行）…"></div>
+        <div class="fnlist" id="fnList"></div>
+      </div>
+      <div class="bview hidden" id="libView">
+        <div class="libbar">
+          <input id="libQuery" placeholder="联网搜索素材（例如 dragon pixel art）">
+          <button class="mini accent" id="libSearch">搜索</button>
+          <span class="libhint">来源：维基共享资源（可免费使用）</span>
+        </div>
+        <div class="libgrid" id="libGrid"></div>
+        <div class="libbar">
+          <input id="libUrl" placeholder="也可以直接粘一个图片/音频网址下载到项目">
+          <button class="mini" id="libDownload">下载</button>
+        </div>
+      </div>
+      <div class="bview hidden" id="gitView">
+        <div class="gitbar">
+          <span class="gitbranch" id="gitBranch">—</span>
+          <input id="gitMsg" placeholder="提交说明">
+          <button class="mini accent" id="gitCommit">提交</button>
+          <button class="mini" id="gitInit">初始化仓库</button>
+          <button class="mini" id="gitRefresh">刷新</button>
+        </div>
+        <div class="gitsplit">
+          <div class="gitcol"><div class="colhead">改动</div><div class="gitfiles" id="gitFiles"></div></div>
+          <div class="gitcol"><div class="colhead">历史</div><div class="gitlog" id="gitLog"></div></div>
+        </div>
+      </div>
+      <div class="bview hidden" id="helpView"><div class="helpDoc" id="helpBody"></div></div>
+    </div>
+  </footer>
+
+  <div id="statusbar">
+    <span id="stFile">—</span>
+    <span id="stPos">行 1, 列 1</span>
+    <span id="stCheck" class="ok">就绪</span>
+    <div class="spacer"></div>
+    <span id="stActor">未选中节点</span>
+    <span id="stProj">—</span>
+    <span>UTF-8</span>
+  </div>
+</div>
+
+<!-- 菜单下拉内容 -->
+<div id="menuLayer" class="hidden"></div>
+<div id="modalHost" class="hidden"></div>
+<div id="toastHost"></div>
+<input type="file" id="uploadInput" multiple class="hidden">
+
+<script src="/vendor/blockly_compressed.js"></script>
+<script src="/vendor/msg/zh-hans.js"></script>
+<script src="/vendor/blocks_compressed.js"></script>
+<script src="/vendor/monaco/vs/loader.js"></script>
+<script src="/js/api.js"></script>
+<script src="/js/nodes.js"></script>
+<script src="/js/monaco_editor.js"></script>
+<script src="/js/blockly_editor.js"></script>
+<script src="/js/viewport.js"></script>
+<script src="/js/inspector.js"></script>
+<script src="/js/panels.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>

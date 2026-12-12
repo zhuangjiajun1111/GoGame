@@ -1,0 +1,9 @@
+{
+  "name": "physics",
+  "window": { "width": 960, "height": 600, "title": "物理与碰撞箱演示", "fps": 60 },
+  "background": { "color": [16, 20, 28] },
+  "startScene": "arena",
+  "nodes": [],
+  "encrypt": true,
+  "files": [ { "path": "main.ggs", "actor": "" } ]
+}

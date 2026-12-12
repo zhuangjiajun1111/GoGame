@@ -1,0 +1,16 @@
+// 我的第一个 GoGame 游戏
+let hero;
+let t = 0;
+
+setup() {
+    createWindow(800, 600, "Hello GoGame");
+    hero = actor("hero.png", 400, 300);
+    print("游戏开始！");
+}
+
+loop() {
+    t = t + dt();
+    clear(20, 24, 34);
+    hero.y = 300 + sin(t * 3) * 40;
+    uiText("你好，GoGame！", 20, 20, 28, 255, 255, 255);
+}

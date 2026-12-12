@@ -1,0 +1,17 @@
+// 金币脚本：只负责自己绕圈跑
+// 想换角色就改 project.json 里这条文件记录的 actor 字段。
+
+let t = 0;
+let cx = 700;
+let cy = 300;
+
+setup() {
+    cx = me.x;
+    cy = me.y;
+}
+
+loop() {
+    t = t + dt();
+    me.x = cx + cos(t * 1.6) * 120;
+    me.y = cy + sin(t * 2.2) * 90;
+}

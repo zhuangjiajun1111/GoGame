@@ -1,0 +1,101 @@
+// 节点树 / 多碰撞箱 / 物理 / 场景文件 演示
+// 运行：ggplayer.exe --run projects/physics
+//
+// 操作：空格 跳  1 竞技场  2 斜坡   R 重载场景
+
+let hits = 0;
+let lastHit = "还没有碰撞";
+let lastRay = "…";
+let gateMsg = "没进过触发区";
+
+// 碰撞回调：自己 / 对方 / 自己的箱 / 对方的箱
+function onBallHit(self, other, mine, theirs) {
+    hits = hits + 1;
+    lastHit = mine.name + " 撞上 " + other.name + " 的 " + theirs.name;
+}
+
+function onGateIn(self, other, mine, theirs) {
+    gateMsg = other.name + " 进入 " + mine.name;
+}
+
+function onGateOut(self, other, mine, theirs) {
+    gateMsg = other.name + " 离开 " + mine.name;
+}
+
+// 场景切换后重新绑定触发区（旧节点已经被销毁）
+function bindGate() {
+    let gate = findNode("gate");
+    if (gate) {
+        onAreaEnter(gate, onGateIn);
+        onAreaExit(gate, onGateOut);
+        gateMsg = "已绑定触发区 " + gate.shapes[0].name;
+    }
+}
+
+setup() {
+    createWindow(960, 600, "物理与碰撞箱演示");
+    setGravity(0, 1500);
+    debugShapes(true);
+
+    // ---- 主角：动态物理体 + 两个碰撞箱 ----
+    let ball = node("actor", "ball");
+    ball.x = 200;
+    ball.y = 80;
+    ball.w = 36;
+    ball.h = 36;
+    ball.body = "dynamic";
+    ball.mass = 1;
+    ball.restitution = 0.5;
+    ball.friction = 0.35;
+    ball.addCircle("body", 18);
+    ball.addBox("feet", 30, 10, 0, 16);
+
+    onBodyEnter(ball, onBallHit);
+    bindGate();
+
+    // ---- 节点树：父节点带着子节点一起动 ----
+    let pillar = findNode("pillar");
+    if (pillar) {
+        print("pillar 有 " + childCount(pillar) + " 个子节点");
+        let kids = getChildren(pillar);
+        let i = 0;
+        while (i < len(kids)) {
+            print("  - " + kids[i].name + " 世界坐标 " + int(globalX(kids[i])) + "," + int(globalY(kids[i])));
+            i = i + 1;
+        }
+    }
+}
+
+loop() {
+    let ball = findNode("ball");
+    if (!ball) return;
+
+    if (keyPressed("space")) ball.vy = -820;
+    if (keyPressed("1")) { changeScene("arena"); gateMsg = "切到 arena"; }
+    if (keyPressed("2")) { changeScene("level2"); gateMsg = "切到 level2"; }
+    if (keyPressed("r")) { reloadScene(); bindGate(); }
+
+    if (ball.gy > 720) {
+        setGlobalPos(ball, 200, 80);
+        ball.vx = 0;
+        ball.vy = 0;
+    }
+
+    if (frame() % 20 == 0) {
+        let h = raycast(ball.gx, ball.gy, ball.gx + 460, ball.gy + 180, 2147483647, ball);
+        if (h) lastRay = "射线打到 " + h.node.name + "/" + h.shape.name + " · " + int(h.dist) + "px";
+        else lastRay = "射线没打到东西";
+    }
+
+    // ---- HUD：uiText 画在所有节点之上 ----
+    uiRect(12, 12, 452, 176, 8, 10, 16, true);
+    uiRect(12, 12, 452, 176, 70, 90, 120, false);
+    uiText("节点树 + 多碰撞箱 + 物理引擎", 24, 24, 20, 240, 246, 255);
+    uiText("场景：" + currentScene() + "    碰撞次数：" + hits, 24, 54, 15, 150, 200, 255);
+    uiText(lastHit, 24, 76, 13, 130, 170, 210);
+    uiText("落地：" + (isOnFloor(ball) ? "是" : "否") + "    接触：" + len(collisions(ball)), 24, 96, 13, 130, 170, 210);
+    uiText(lastRay, 24, 116, 13, 120, 200, 190);
+    uiText(gateMsg, 24, 136, 13, 220, 180, 120);
+    uiText("空格 跳    1 竞技场    2 斜坡    R 重载", 24, 158, 13, 150, 160, 180);
+    uiText("黄色=实体碰撞箱    青色=触发区", 24, 578, 12, 110, 120, 140);
+}

@@ -1,0 +1,102 @@
+{
+  "name": "multifile",
+  "engine": "1.0.0",
+  "window": {
+    "width": 960,
+    "height": 600,
+    "title": "多脚本演示",
+    "fps": 60
+  },
+  "background": {
+    "image": "bg.png",
+    "mode": "repeat"
+  },
+  "splash": {
+    "text": "GoGame Studio",
+    "duration": 1,
+    "fade": 0.3
+  },
+  "encrypt": true,
+  "files": [
+    {
+      "path": "main.ggs",
+      "actor": "player",
+      "bc": ""
+    },
+    {
+      "path": "player.ggs",
+      "actor": "player",
+      "bc": ""
+    },
+    {
+      "path": "drifter.ggs",
+      "actor": "drifter",
+      "bc": ""
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n81",
+      "name": "player",
+      "type": "actor",
+      "x": 300,
+      "y": 300,
+      "angle": 0,
+      "z": 0,
+      "alpha": 1,
+      "scale": 1,
+      "visible": true,
+      "fixedScreen": false,
+      "image": "hero.png",
+      "script": "main.ggs",
+      "tag": "",
+      "w": 0,
+      "h": 0,
+      "body": "",
+      "mass": 1,
+      "restitution": 0,
+      "friction": 0.2,
+      "gravityScale": 1,
+      "solid": false,
+      "speed": 280,
+      "text": "",
+      "textSize": 16,
+      "textColor": "",
+      "shapes": [],
+      "children": [],
+      "scene": ""
+    },
+    {
+      "id": "n82",
+      "name": "drifter",
+      "type": "actor",
+      "x": 700,
+      "y": 300,
+      "angle": 0,
+      "z": 0,
+      "alpha": 1,
+      "scale": 1,
+      "visible": true,
+      "fixedScreen": false,
+      "image": "coin.png",
+      "script": "drifter.ggs",
+      "tag": "",
+      "w": 0,
+      "h": 0,
+      "body": "",
+      "mass": 1,
+      "restitution": 0,
+      "friction": 0.2,
+      "gravityScale": 1,
+      "solid": false,
+      "speed": 0,
+      "text": "",
+      "textSize": 16,
+      "textColor": "",
+      "shapes": [],
+      "children": [],
+      "scene": ""
+    }
+  ],
+  "startScene": ""
+}

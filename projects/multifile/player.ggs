@@ -1,0 +1,27 @@
+// 玩家脚本：me 就是 project.json 里绑定的 player 角色
+// 这个文件只管自己，不会碰到别人的变量。
+
+let taken = 0;
+
+setup() {
+    automove(me, 280);
+}
+
+loop() {
+    automove(me, 280);
+    let coin = findActor("drifter");
+    if (coin) {
+        if (collide(me, coin)) {
+            taken = taken + 1;
+            setShared("hits", getShared("hits", 0) + 1);
+            sound("jump.wav");
+            particles(coin.x, coin.y, 14, 255, 220, 90);
+            me.x = 300;
+            me.y = 300;
+        }
+    }
+    if (keyPressed("a"))
+    {
+        print("is_press");
+    }
+}
