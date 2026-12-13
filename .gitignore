@@ -1,1 +1,4 @@
 /.workbuddy
+/build/
+editor/.external.json
+**/dist/

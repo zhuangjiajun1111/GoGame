@@ -170,17 +170,35 @@
         return;
       }
       host.innerHTML = list.map(function (p) {
-        return '<div class="pl-row' + (state.project === p.name ? ' active' : '') + '" data-p="' + GGS.escape(p.name) + '">' +
+        const label = p.label || p.name;
+        return '<div class="pl-row' + (state.project === p.name ? ' active' : '') + '" data-p="' + GGS.escape(p.name) + '"' +
+          (p.external ? ' title="' + GGS.escape(p.path || '') + '（磁盘上的外部项目）"' : '') + '>' +
           '<svg class="ico" viewBox="0 0 24 24" width="13" height="13"><path d="M3 7h6l2 2h10v10H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>' +
-          '<span>' + GGS.escape(p.name) + '</span>' +
-          '<span class="sub">' + p.scripts + ' 脚本 / ' + p.actors + ' 节点</span></div>';
+          '<span>' + GGS.escape(label) + (p.external ? '<i class="pl-ext">外</i>' : '') + '</span>' +
+          '<span class="sub">' + p.scripts + ' 脚本 / ' + p.actors + ' 节点</span>' +
+          (p.external ? '<button class="pl-x" title="从列表移出（不删磁盘文件）">×</button>' : '') +
+          '</div>';
       }).join('');
       Array.prototype.forEach.call(host.querySelectorAll('.pl-row'), function (row) {
         row.onclick = function () { openProject(row.getAttribute('data-p')); };
       });
+      Array.prototype.forEach.call(host.querySelectorAll('.pl-x'), function (btn) {
+        btn.onclick = function (ev) {
+          ev.stopPropagation();
+          detachProject(btn.parentNode.getAttribute('data-p'));
+        };
+      });
       if (!state.project || !list.some(function (p) { return p.name === state.project; })) {
         openProject(list[0].name);
       }
+    });
+  }
+
+  function detachProject(name) {
+    GGS.api.post('/api/detach', { project: name }).then(function () {
+      GGS.toast('已从列表移出（磁盘文件还在）', 'ok');
+      if (state.project === name) state.project = '';
+      loadProjects();
     });
   }
 
@@ -1086,7 +1104,123 @@
     });
   }
 
+  /* 文件夹选择器：path 空 = 列盘符，否则列子文件夹。
+     双击进入文件夹，进到目标文件夹后点右下角按钮确认。 */
+  function folderPicker(start, onPick, title, okText) {
+    const m = GGS.modal(title || '选择文件夹',
+      '<div class="fsp-bar">' +
+        '<button class="mini" id="fspUp" title="上一级">↑</button>' +
+        '<input type="text" id="fspPath" spellcheck="false" placeholder="粘贴一个路径，或从下面点进去">' +
+        '<button class="mini" id="fspGo">转到</button>' +
+      '</div>' +
+      '<div class="fsp-list" id="fspList"><div class="insp-empty">读取中…</div></div>' +
+      '<div class="insp-hint">双击文件夹进入；进到你要的那个文件夹后，点下面的「' +
+        GGS.escape(okText || '用这个文件夹') + '」。</div>',
+      function (host) {
+        const p = (host.querySelector('#fspPath').value || '').trim();
+        if (!p) { GGS.toast('先选一个文件夹', 'err'); return false; }
+        // 先关掉自己，再交给调用方 —— 调用方可能马上弹出下一个窗
+        // （modal 的默认收尾会清空 modalHost，会把新窗一起清掉）
+        m.close();
+        onPick(p);
+        return false;
+      }, okText || '用这个文件夹');
+
+    const host = m.host;
+    const listEl = host.querySelector('#fspList');
+    const pathEl = host.querySelector('#fspPath');
+    if (start) pathEl.value = start;
+
+    function bind() {
+      Array.prototype.forEach.call(listEl.querySelectorAll('.fsp-row'), function (row) {
+        row.ondblclick = function () { load(row.getAttribute('data-p')); };
+        row.onclick = function () {
+          Array.prototype.forEach.call(listEl.querySelectorAll('.fsp-row'), function (r) { r.classList.remove('sel'); });
+          row.classList.add('sel');
+          if (row.getAttribute('data-pick') === '1') onPick(row.getAttribute('data-p'));
+        };
+      });
+    }
+
+    function renderDrives(drives) {
+      cur = '';
+      pathEl.value = '';
+      listEl.innerHTML = drives.map(function (d) {
+        return '<div class="fsp-row" data-p="' + GGS.escape(d.path) + '">' +
+          '<span class="fsp-name">' + GGS.escape(d.name) + '</span></div>';
+      }).join('');
+      bind();
+    }
+
+    let cur = '';
+
+    function load(p) {
+      listEl.innerHTML = '<div class="insp-empty">读取中…</div>';
+      GGS.api.get('/api/fslist?path=' + encodeURIComponent(p || '')).then(function (r) {
+        if (!r || r.error) {
+          listEl.innerHTML = '<div class="insp-empty">' + GGS.escape((r && r.error) || '读不了这个目录') + '</div>';
+          return;
+        }
+        if (!p && r.drives) { renderDrives(r.drives); return; }
+        cur = r.path;
+        pathEl.value = r.path;
+        let html = '';
+        if (r.parent) {
+          html += '<div class="fsp-row up" data-p="' + GGS.escape(r.parent) + '">' +
+            '<span class="fsp-name">.. 上一级</span></div>';
+        }
+        (r.dirs || []).forEach(function (d) {
+          html += '<div class="fsp-row' + (d.isProject ? ' isproj' : '') + '" data-p="' + GGS.escape(d.path) + '"' +
+            (d.isProject ? ' data-pick="1"' : '') + '>' +
+            '<span class="fsp-name">' + GGS.escape(d.name) + '</span>' +
+            (d.isProject ? '<span class="fsp-tag">GoGame</span>' : '') + '</div>';
+        });
+        if (!r.dirs || !r.dirs.length) html += '<div class="insp-empty">这个文件夹里没有子文件夹</div>';
+        if (r.isProject) {
+          html = '<div class="fsp-row isproj sel" data-p="' + GGS.escape(r.path) + '" data-pick="1">' +
+            '<span class="fsp-name">（就是当前这个文件夹）</span><span class="fsp-tag">GoGame</span></div>' + html;
+        }
+        listEl.innerHTML = html;
+        bind();
+      });
+    }
+
+    host.querySelector('#fspGo').onclick = function () { load(pathEl.value.trim()); };
+    host.querySelector('#fspUp').onclick = function () {
+      const p = pathEl.value.trim();
+      if (!p) return;
+      const parts = p.replace(/[\\/]+$/, '').split(/[\\/]/);
+      parts.pop();
+      let up = parts.join('\\');
+      if (up.length <= 2) up = '';
+      load(up);
+    };
+    load(start || '');
+  }
+
+  /* 打开磁盘上任意位置的项目 */
+  function openProjectFolder() {
+    folderPicker('', function (p) {
+      GGS.toast('正在打开…');
+      GGS.api.post('/api/attach', { path: p }).then(function (r) {
+        if (!r || r.error) { GGS.toast((r && r.error) || '打开失败', 'err', 6000); return; }
+        loadProjects();
+        setTimeout(function () { openProject(r.project); }, 100);
+        GGS.toast('已打开 ' + r.path, 'ok', 4000);
+      });
+    }, '打开哪个项目文件夹', '打开这个项目');
+  }
+
+  const npDraft = { name: '', tpl: 'empty', dir: '' };
+
   function newProject() {
+    npDraft.name = '';
+    npDraft.tpl = 'empty';
+    npDraft.dir = '';
+    showNewProject();
+  }
+
+  function showNewProject() {
     const m = GGS.modal('新建项目',
       '<p>给项目起个名字，选一个模板：</p><input type="text" id="npName" placeholder="我的游戏">' +
       '<div class="tpl-grid">' +
@@ -1094,29 +1228,47 @@
       '<button class="tpl" data-t="player"><b>角色移动</b><span>方向键控制小人</span></button>' +
       '<button class="tpl" data-t="platform"><b>大世界</b><span>背景滚动</span></button>' +
       '<button class="tpl" data-t="multifile"><b>多脚本</b><span>每个文件管一个角色</span></button>' +
-      '</div>',
+      '</div>' +
+      '<div class="field"><label>放在哪个文件夹</label>' +
+      '<div class="fsp-bar"><input type="text" id="npDir" spellcheck="false" placeholder="留空 = 编辑器的 projects/">' +
+      '<button class="mini" id="npBrowse">浏览…</button></div></div>',
       function (host) {
         const name = host.querySelector('#npName').value.trim();
         const tpl = host.querySelector('.tpl.sel');
+        const dir = (host.querySelector('#npDir').value || '').trim();
         if (!name) { GGS.toast('请填写项目名', 'err'); return false; }
-        GGS.api.post('/api/newproject', { name: name, template: tpl ? tpl.getAttribute('data-t') : 'empty' })
-          .then(function (r) {
-            if (r.error) { GGS.toast(r.error, 'err'); return; }
-            loadProjects();
-            setTimeout(function () { openProject(r.name); }, 120);
-            GGS.toast('项目已创建', 'ok');
-          });
+        GGS.api.post('/api/newproject', {
+          name: name,
+          template: tpl ? tpl.getAttribute('data-t') : 'empty',
+          dir: dir
+        }).then(function (r) {
+          if (r.error) { GGS.toast(r.error, 'err'); return; }
+          loadProjects();
+          setTimeout(function () { openProject(r.name); }, 120);
+          GGS.toast('项目已创建', 'ok');
+        });
       }, '创建');
-    const host = $('modalHost');
-    host.querySelector('#npName').value = 'game' + Math.floor(Math.random() * 900 + 100);
+    const host = m.host;
+    host.querySelector('#npName').value = npDraft.name || ('game' + Math.floor(Math.random() * 900 + 100));
+    host.querySelector('#npDir').value = npDraft.dir || '';
     Array.prototype.forEach.call(host.querySelectorAll('.tpl'), function (t) {
       t.onclick = function () {
         Array.prototype.forEach.call(host.querySelectorAll('.tpl'), function (x) { x.classList.remove('sel'); });
         t.classList.add('sel');
       };
+      if (t.getAttribute('data-t') === npDraft.tpl) t.classList.add('sel');
     });
-    host.querySelectorAll('.tpl')[0].click();
-    void m;
+    if (!host.querySelector('.tpl.sel')) host.querySelectorAll('.tpl')[0].click();
+    host.querySelector('#npBrowse').onclick = function () {
+      npDraft.name = host.querySelector('#npName').value.trim();
+      const sel = host.querySelector('.tpl.sel');
+      npDraft.tpl = sel ? sel.getAttribute('data-t') : 'empty';
+      m.close();
+      folderPicker(npDraft.dir || '', function (p) {
+        npDraft.dir = p;
+        showNewProject();
+      }, '新项目放在哪个文件夹', '就放这里');
+    };
   }
 
   /* ================= 运行 / 导出 ================= */
@@ -1193,7 +1345,10 @@
     const cslBox = $('ddConsole');
     const consoleOn = cslBox ? cslBox.checked : true;
     GGS.setRunState('正在打包…');
-    GGS.toast(mode === 'folder' ? '正在导出文件夹…' : '正在导出单文件…');
+    GGS.toast(mode === 'folder' ? '正在导出文件夹…'
+      : (mode === 'ggp' ? '正在导出项目包…'
+        : (mode === 'apk' ? '正在打 Android 包（第一次要编译引擎，会慢一些）…' : '正在导出单文件…')),
+      undefined, mode === 'apk' ? 6000 : 3000);
     GGS.api.post('/api/export', { project: state.project, mode: mode, console: consoleOn }).then(function (r) {
       GGS.setRunState('就绪');
       switchBottom('out');
@@ -1201,6 +1356,17 @@
         if (mode === 'folder') {
           GGS.toast('导出成功：' + r.dir + '（' + r.files.length + ' 个文件）', 'ok', 6000);
           GGS.consoleWrite('✓ 已导出文件夹 ' + r.dir + '（exe + game.pak，已加密）', 'ln-info');
+        } else if (mode === 'ggp') {
+          GGS.toast('导出成功：' + r.file + '（' + (r.size / 1024).toFixed(1) + ' KB）', 'ok', 6000);
+          GGS.consoleWrite('✓ 已导出项目包 ' + r.file + '（' + (r.size / 1024).toFixed(1) +
+            ' KB，字节码 + 资源已打包）', 'ln-info');
+          GGS.consoleWrite('  用 ggplayer.exe 打开它就能玩：ggplayer.exe "' + r.file + '"', 'ln-info');
+          GGS.consoleWrite('  换任何平台（Windows / ESP32 移植版）只要实现 GGSPK2 解析器就能跑这份包', 'ln-info');
+        } else if (mode === 'apk') {
+          GGS.toast('导出成功：' + r.file + '（' + (r.size / 1048576).toFixed(1) + ' MB）', 'ok', 6000);
+          GGS.consoleWrite('✓ 已生成 Android 安装包 ' + r.file + '（' + (r.size / 1048576).toFixed(1) + ' MB）', 'ln-info');
+          GGS.consoleWrite('  传到手机点开安装即可（调试签名，装之前要在系统里允许「安装未知来源应用」）', 'ln-info');
+          GGS.consoleWrite('  单指滑动 = 方向键，单指点按 = 鼠标左键，双指点按 = 空格', 'ln-info');
         } else {
           GGS.toast('导出成功：' + r.file + '（' + (r.size / 1048576).toFixed(1) + ' MB）', 'ok', 6000);
           GGS.consoleWrite('✓ 已导出 ' + r.file + '（' + (r.size / 1048576).toFixed(1) + ' MB，字节码 + 加密' +
@@ -1242,6 +1408,7 @@
     return {
       file: [
         ['新建项目…', newProject],
+        ['打开磁盘上的项目…', openProjectFolder],
         ['新建脚本…', newScript],
         ['新建节点…', function () { nodeNew(state.selectedNodeId || ''); }],
         ['新建场景…', newScene],
@@ -1397,6 +1564,7 @@
     $('btnFolder').onclick = function () { GGS.api.post('/api/openfolder', { project: state.project }); };
     $('btnClearOut').onclick = function () { $('consoleBody').innerHTML = ''; state.consoleSince = 0; };
     $('btnNewProject').onclick = newProject;
+    if ($('btnOpenProject')) $('btnOpenProject').onclick = openProjectFolder;
     $('btnNewFile').onclick = newScript;
     $('btnAddNode').onclick = function () { nodeNew(state.selectedNodeId || ''); };
     $('btnAddScript').onclick = newScript;

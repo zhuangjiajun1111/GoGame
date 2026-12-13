@@ -707,13 +707,8 @@ void halShutdown() {
 // 供引擎读取帧输入
 HalInput& halInput() { return gInput; }
 
-// gfx.h 里的文字接口 -> 平台实现
-void halDrawText(Framebuffer& fb, double x, double y, const std::string& utf8, double size, uint32_t color, double alpha, bool bold) {
-    halDrawTextImpl(fb, x, y, utf8, size, color, alpha, bold);
-}
-double halMeasureText(const std::string& utf8, double size, bool bold) {
-    return halMeasureTextImpl(utf8, size, bold);
-}
+// 存档就放在当前目录（Windows 下 cwd 可写）
+std::string halUserPath(const std::string& name) { return name; }
 
 // 音频锁（供混音器与主线程同步）
 static CRITICAL_SECTION gAudioCs;

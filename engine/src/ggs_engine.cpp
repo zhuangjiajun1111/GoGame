@@ -2180,7 +2180,8 @@ bool Engine::removeBind(const std::string& action) {
 }
 
 bool Engine::saveKeyMap(const std::string& path, std::string& err) {
-    FILE* f = fopen(path.c_str(), "wb");
+    std::string p = halUserPath(path);
+    FILE* f = fopen(p.c_str(), "wb");
     if (!f) { err = "无法写入键位文件：" + path; return false; }
     for (size_t i = 0; i < keyBinds.size(); i++) {
         fprintf(f, "%s=", keyBinds[i].action.c_str());
@@ -2198,7 +2199,7 @@ bool Engine::saveKeyMap(const std::string& path, std::string& err) {
 
 bool Engine::loadKeyMap(const std::string& path, std::string& err) {
     std::string src;
-    FILE* f = fopen(path.c_str(), "rb");
+    FILE* f = fopen(halUserPath(path).c_str(), "rb");
     if (f) {
         char buf[4096];
         size_t n;

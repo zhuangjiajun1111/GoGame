@@ -1,4 +1,5 @@
 #include "ggs_gfx.h"
+#include "ggs_hal.h"   // 平台层的文字实现（各平台只需实现 *Impl）
 #include <cstring>
 
 void fbInit(Framebuffer& fb, int w, int h) {
@@ -240,4 +241,16 @@ void fbDrawImageSub(Framebuffer& fb, const Image& img,
             fbBlend(fb, px, py, rgba(colR(c), colG(c), colB(c), a), 1.0);
         }
     }
+}
+
+// ---------------------------------------------------------------- 文字接口
+// gfx 对外只暴露 halDrawText/halMeasureText，
+// 真正的字形光栅化由各平台实现 *Impl（Win32 用 GDI，Android 用 stb_truetype）
+void halDrawText(Framebuffer& fb, double x, double y, const std::string& utf8,
+                 double size, uint32_t color, double alpha, bool bold) {
+    halDrawTextImpl(fb, x, y, utf8, size, color, alpha, bold);
+}
+
+double halMeasureText(const std::string& utf8, double size, bool bold) {
+    return halMeasureTextImpl(utf8, size, bold);
 }

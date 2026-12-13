@@ -52,6 +52,8 @@
         <label class="dd-check" id="ddConsoleWrap"><input type="checkbox" id="ddConsole" checked><span>显示控制台窗口<span class="sub">关掉后双击 exe 不再弹黑窗口</span></span></label>
         <div class="dd-item" data-mode="single">导出单文件 exe<span>字节码 + 加密，一个文件拷走就能玩</span></div>
         <div class="dd-item" data-mode="folder">导出文件夹<span>exe + game.pak，适合发到网盘</span></div>
+        <div class="dd-item" data-mode="ggp">导出项目包 .ggp<span>一个文件，任何平台用运行器打开（含 ESP32）</span></div>
+        <div class="dd-item" data-mode="apk">导出 Android 包 .apk<span>直接装手机上玩（arm64，已签名）</span></div>
       </div>
     </div>
     <div class="sep"></div>
@@ -93,7 +95,12 @@
         </div>
       </div>
       <div class="dock-section">
-        <div class="ds-head"><span>项目</span><button class="mini" id="btnNewProject" title="新建项目">+</button></div>
+        <div class="ds-head"><span>项目</span>
+          <span class="ds-acts">
+            <button class="mini" id="btnOpenProject" title="打开磁盘上别处的项目">打开</button>
+            <button class="mini" id="btnNewProject" title="新建项目">+</button>
+          </span>
+        </div>
         <div class="projList" id="projectList"></div>
       </div>
     </aside>

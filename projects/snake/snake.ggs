@@ -1,0 +1,274 @@
+// 贪吃蛇 —— 全脚本实现，不需要任何图片素材
+// 操作：方向键 / WASD 转向    空格 暂停或继续    R 重开
+
+let CELL = 24;
+let COLS = 28;
+let ROWS = 20;
+let OX = 114;
+let OY = 148;
+
+let snake = [];        // 头在 0 号，往后是身体
+let dirX = 1;          // 这一 tick 的方向
+let dirY = 0;
+let waitX = 1;         // 下一个 tick 生效的方向（一帧内只认第一次按键）
+let waitY = 0;
+let foodX = 8;
+let foodY = 6;
+let score = 0;
+let best = 0;
+let eaten = 0;
+let timer = 0;
+let tick = 0.15;       // 每走一格用多少秒
+let state = 0;         // 0 进行中  1 结束  2 暂停
+let grow = 0;          // 还要长几节
+let flash = -9;        // 撞死那一下的计时，用来做闪烁
+
+function occupied(x, y) {
+    for (let i = 0; i < len(snake); i++) {
+        if (snake[i].x == x && snake[i].y == y) return true;
+    }
+    return false;
+}
+
+function spawnFood() {
+    let tries = 0;
+    while (tries < 500) {
+        let x = randomInt(0, COLS - 1);
+        let y = randomInt(0, ROWS - 1);
+        if (!occupied(x, y)) {
+            foodX = x;
+            foodY = y;
+            return;
+        }
+        tries = tries + 1;
+    }
+}
+
+function reset() {
+    snake = [];
+    let cx = int(COLS / 2);
+    let cy = int(ROWS / 2);
+    snake.push({ x: cx, y: cy });
+    snake.push({ x: cx - 1, y: cy });
+    snake.push({ x: cx - 2, y: cy });
+    dirX = 1; dirY = 0;
+    waitX = 1; waitY = 0;
+    score = 0; eaten = 0; grow = 0;
+    timer = 0;
+    tick = 0.15;
+    state = 0;
+    flash = -9;
+    spawnFood();
+}
+
+// 只允许转 90 度：反方向的键直接丢掉，免得自己撞自己
+function turn(x, y) {
+    if (x == -dirX && y == -dirY) return;
+    if (x == dirX && y == dirY) return;
+    waitX = x;
+    waitY = y;
+}
+
+function readKeys() {
+    if (keyPressed("up") || keyPressed("w")) turn(0, -1);
+    if (keyPressed("down") || keyPressed("s")) turn(0, 1);
+    if (keyPressed("left") || keyPressed("a")) turn(-1, 0);
+    if (keyPressed("right") || keyPressed("d")) turn(1, 0);
+    if (keyPressed("space")) {
+        if (state == 0) {
+            state = 2;
+        } else if (state == 2) {
+            state = 0;
+        }
+    }
+    if (keyPressed("r")) reset();
+}
+
+function step() {
+    dirX = waitX;
+    dirY = waitY;
+
+    let hx = snake[0].x + dirX;
+    let hy = snake[0].y + dirY;
+
+    // 撞墙
+    if (hx < 0 || hy < 0 || hx >= COLS || hy >= ROWS) {
+        state = 1;
+        flash = time();
+        if (score > best) best = score;
+        print("[贪吃蛇] 撞墙了，得分 " + score);
+        return;
+    }
+
+    // 撞自己：正在长身体的那几节尾巴不会让位，所以要把 grow 算进来
+    let bodyEnd = len(snake) - grow;
+    for (let i = 0; i < bodyEnd; i++) {
+        if (snake[i].x == hx && snake[i].y == hy) {
+            state = 1;
+            flash = time();
+            if (score > best) best = score;
+            print("[贪吃蛇] 咬到自己了，得分 " + score);
+            return;
+        }
+    }
+
+    snake.insert(0, { x: hx, y: hy });
+
+    if (hx == foodX && hy == foodY) {
+        score = score + 10;
+        eaten = eaten + 1;
+        grow = grow + 2;
+        // 每吃 5 个提一点速，最快 0.06 秒一格
+        tick = 0.15 - eaten * 0.008;
+        if (tick < 0.06) tick = 0.06;
+        spawnFood();
+    }
+
+    if (grow > 0) {
+        grow = grow - 1;
+    } else {
+        snake.pop();
+    }
+}
+
+// ---------------------------------------------------------------- 绘制
+function drawField() {
+    fillRect(OX, OY, COLS * CELL, ROWS * CELL, 17, 23, 33);
+
+    // 棋盘格底纹，一格亮一格暗，让网格看得出大小
+    for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+            if ((x + y) % 2 == 1) {
+                fillRect(OX + x * CELL, OY + y * CELL, CELL, CELL, 20, 27, 38);
+            }
+        }
+    }
+
+    // 边界
+    let w = COLS * CELL;
+    let h = ROWS * CELL;
+    rect(OX - 1, OY - 1, w + 2, h + 2, 62, 88, 120);
+    rect(OX - 2, OY - 2, w + 4, h + 4, 34, 46, 62);
+}
+
+function drawFood() {
+    let cx = OX + foodX * CELL + CELL / 2;
+    let cy = OY + foodY * CELL + CELL / 2;
+    let pulse = 1.2 + sin(time() * 7) * 1.4;
+    let r = CELL / 2 - 3 + pulse;
+    fillCircle(cx, cy, r, 120, 30, 30);
+    fillCircle(cx, cy, r - 2.5, 232, 72, 72);
+    fillCircle(cx - 2, cy - 2.5, 2.4, 255, 210, 200);
+}
+
+function drawSnake() {
+    let n = len(snake);
+    for (let i = n - 1; i >= 0; i--) {
+        let s = snake[i];
+        let px = OX + s.x * CELL;
+        let py = OY + s.y * CELL;
+        // 越靠尾巴越暗
+        let k = 0;
+        if (n > 1) k = i / (n - 1);
+        let r = int(38 + 26 * k);
+        let g = int(150 - 60 * k);
+        let b = int(96 - 34 * k);
+        fillRect(px + 1, py + 1, CELL - 2, CELL - 2, r, g, b);
+        fillRect(px + 1, py + 1, CELL - 2, 3, r + 34, g + 30, b + 22);
+    }
+
+    // 头：更亮，加两只眼睛（朝哪边就偏到哪边）
+    let head = snake[0];
+    let hx = OX + head.x * CELL;
+    let hy = OY + head.y * CELL;
+    fillRect(hx + 0.5, hy + 0.5, CELL - 1, CELL - 1, 118, 236, 158);
+    fillRect(hx + 0.5, hy + 0.5, CELL - 1, 4, 178, 255, 204);
+
+    let ex = hx + CELL / 2 + dirX * 4;
+    let ey = hy + CELL / 2 + dirY * 4;
+    if (dirX != 0) {
+        fillRect(ex - 2, ey - 5, 3, 3, 16, 40, 28);
+        fillRect(ex - 2, ey + 2, 3, 3, 16, 40, 28);
+    } else {
+        fillRect(ex - 5, ey - 2, 3, 3, 16, 40, 28);
+        fillRect(ex + 2, ey - 2, 3, 3, 16, 40, 28);
+    }
+}
+
+function drawHud() {
+    uiText("贪吃蛇", 114, 30, 34, 214, 236, 255);
+    uiText("SNAKE", 268, 44, 15, 78, 104, 136);
+
+    uiText("得分", 114, 88, 15, 120, 142, 172);
+    uiText(str(score), 114, 106, 30, 126, 232, 166);
+
+    uiText("最高", 236, 88, 15, 120, 142, 172);
+    uiText(str(best), 236, 106, 30, 240, 208, 128);
+
+    uiText("长度", 340, 88, 15, 120, 142, 172);
+    uiText(str(len(snake)), 340, 106, 30, 168, 196, 232);
+
+    uiText("方向键 / WASD 转向", 560, 96, 15, 150, 172, 200);
+    uiText("空格 暂停　R 重开", 560, 120, 15, 150, 172, 200);
+
+    uiText("吃到红点长两节，撞墙或咬到自己就结束", 114, 644, 14, 106, 126, 152);
+}
+
+// 居中写一行字：先量宽度再定位，改文案不用手调偏移
+function mid(txt, y, size, r, g, b) {
+    let cx = OX + COLS * CELL / 2;
+    uiText(txt, cx - textWidth(txt, size) / 2, y, size, r, g, b);
+}
+
+function drawOverlay() {
+    if (state == 0) return;
+    let w = COLS * CELL;
+    let cy = OY + ROWS * CELL / 2;
+
+    fillRect(OX, OY, w, ROWS * CELL, 10, 13, 20);
+
+    if (state == 2) {
+        mid("暂停", cy - 46, 36, 226, 236, 250);
+        mid("按空格继续", cy + 16, 16, 150, 172, 200);
+        return;
+    }
+
+    // 结束：刚撞死那 0.6 秒让标题闪一下
+    if (time() - flash < 0.6) {
+        mid("游戏结束", cy - 66, 38, 255, 226, 226);
+    } else {
+        mid("游戏结束", cy - 66, 38, 255, 118, 118);
+    }
+    mid("本局得分 " + str(score), cy - 4, 20, 230, 238, 250);
+    if (score > 0 && score >= best) {
+        mid("新纪录！", cy + 28, 16, 240, 208, 128);
+    } else {
+        mid("最高纪录 " + str(best), cy + 28, 16, 150, 172, 200);
+    }
+    mid("按 R 再来一局", cy + 70, 17, 136, 208, 200);
+}
+
+// ---------------------------------------------------------------- 主循环
+setup() {
+    reset();
+    print("[贪吃蛇] 方向键转向，空格暂停，R 重开");
+}
+
+loop() {
+    readKeys();
+
+    if (state == 0) {
+        timer = timer + dt();
+        while (timer >= tick && state == 0) {
+            timer = timer - tick;
+            step();
+        }
+    }
+
+    clear(13, 17, 25);
+    drawField();
+    drawFood();
+    drawSnake();
+    drawHud();
+    drawOverlay();
+}

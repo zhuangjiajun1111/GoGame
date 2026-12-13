@@ -49,6 +49,9 @@ double halMeasureTextImpl(const std::string& utf8, double size, bool bold);
 void halAudioLock();
 void halAudioUnlock();
 HalInput& halInput();
+// 存档路径：把脚本里的逻辑文件名（"ggsave.txt"）换成真实可写路径。
+// 桌面平台直接返回原名；Android 返回 internalDataPath 下的绝对路径（cwd 不可写）。
+std::string halUserPath(const std::string& name);
 // 设置：无窗口（自动化测试/服务器）
 void halSetHeadless(bool on);
 bool halIsHeadless();

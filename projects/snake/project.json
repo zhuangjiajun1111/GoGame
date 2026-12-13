@@ -1,0 +1,29 @@
+{
+  "name": "snake",
+  "window": {
+    "width": 900,
+    "height": 680,
+    "title": "贪吃蛇 —— GoGame 示例",
+    "fps": 60
+  },
+  "background": {
+    "color": [
+      13,
+      17,
+      25
+    ]
+  },
+  "splash": {
+    "text": "贪吃蛇",
+    "duration": 0.8,
+    "fade": 0.25
+  },
+  "encrypt": true,
+  "files": [
+    {
+      "path": "snake.ggs",
+      "actor": ""
+    }
+  ],
+  "nodes": []
+}

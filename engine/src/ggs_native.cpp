@@ -918,8 +918,8 @@ static Value n_sceneName(VM& vm, std::vector<Value>& a) {
 static Value n_save(VM& vm, std::vector<Value>& a) {
     std::string key = argS(a, 0);
     std::string val = valRepr(a.size() > 1 ? a[1] : vNull());
-    // 读取已有内容
-    std::string path = "ggsave.txt";
+    // 读取已有内容（路径由 HAL 决定：桌面上是当前目录，Android 是应用私有目录）
+    std::string path = halUserPath("ggsave.txt");
     std::map<std::string, std::string> kv;
     {
         FILE* f = fopen(path.c_str(), "rb");
@@ -946,7 +946,7 @@ static Value n_save(VM& vm, std::vector<Value>& a) {
 }
 static Value n_load(VM& vm, std::vector<Value>& a) {
     std::string key = argS(a, 0);
-    std::string path = "ggsave.txt";
+    std::string path = halUserPath("ggsave.txt");
     FILE* f = fopen(path.c_str(), "rb");
     if (f) {
         char line[1024];

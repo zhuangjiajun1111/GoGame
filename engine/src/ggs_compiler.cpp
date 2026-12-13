@@ -19,6 +19,36 @@ int Chunk::findFunc(const std::string& n) const {
 
 namespace {
 
+// 扫描整棵树里「声明过的名字」：let 变量、函数参数、for-in 的循环变量。
+// 这些名字不该被当成隐式全局，否则拼错名字就不会报错了。
+static void collectDeclared(AstNode* n, std::map<std::string, bool>& out) {
+    if (!n) return;
+    if (n->kind == N_LET || n->kind == N_FUNCDECL) {
+        if (!n->sval.empty()) out[n->sval] = true;
+        for (size_t i = 0; i < n->names.size(); i++) out[n->names[i]] = true;
+    } else if (n->kind == N_FORIN && !n->sval.empty()) {
+        out[n->sval] = true;
+    }
+    for (size_t i = 0; i < n->kids.size(); i++) collectDeclared(n->kids[i], out);
+}
+
+// 收集「函数体里直接赋值给新名字」的隐式全局。
+// 新手最自然的写法就是在 setup() 里 hero = actor(...)，
+// 然后在 loop() 里用 hero —— 这必须能用，否则示例自己就跑不起来。
+struct ImplicitGlobals { std::vector<std::string> names; };
+static void collectImplicit(AstNode* n, const std::map<std::string, bool>& declared,
+                            std::map<std::string, bool>& seen, std::vector<std::string>& out) {
+    if (!n) return;
+    if (n->kind == N_ASSIGN && !n->kids.empty() && n->kids[0] && n->kids[0]->kind == N_IDENT) {
+        const std::string& nm = n->kids[0]->sval;
+        if (declared.find(nm) == declared.end() && !seen.count(nm)) {
+            seen[nm] = true;
+            out.push_back(nm);
+        }
+    }
+    for (size_t i = 0; i < n->kids.size(); i++) collectImplicit(n->kids[i], declared, seen, out);
+}
+
 struct LoopCtx {
     std::vector<int> breakJumps;
     std::vector<int> continueJumps;
@@ -176,8 +206,12 @@ bool Cmp::compileAssign(AstNode* n) {
         return true;
     }
     if (target->kind == N_INDEX) {
-        if (!compileExpr(target->kids[0])) return false;
-        if (!compileExpr(target->kids[1])) return false;
+        // 赋值要既写成「左边的容器」，又留下一个值给表达式用。
+        // 数组下标不能像变量那样 DUP（IDX_SET 从栈顶往下数三个是 obj/idx/val），
+        // 所以先把值存进一个临时槽，压好 obj 和 idx 再把值取回来。
+        int tv = F->nlocals++;
+        if (!compileExpr(target->kids[0])) return false;   // obj
+        if (!compileExpr(target->kids[1])) return false;   // idx
         if (arith >= 0) {
             if (!compileExpr(target->kids[0])) return false;
             if (!compileExpr(target->kids[1])) return false;
@@ -188,7 +222,9 @@ bool Cmp::compileAssign(AstNode* n) {
             if (!compileExpr(value)) return false;
         }
         emit(OP_DUP);
-        emit(OP_IDX_SET);
+        emit(OP_STORE_LOCAL, tv);      // 临时槽留一份，栈上还剩一份
+        emit(OP_IDX_SET);              // 只吃掉 obj/idx/val 三个
+        emit(OP_LOAD_LOCAL, tv);       // 把值压回去当表达式结果
         return true;
     }
     if (target->kind == N_FIELD) {
@@ -601,6 +637,19 @@ bool Compiler::compile(AstProgram& prog, Chunk& out) {
     for (size_t i = 0; i < prog.root->kids.size(); i++) {
         AstNode* st = prog.root->kids[i];
         if (st->kind == N_ASSIGN && st->kids[0]->kind == N_IDENT) c.newGlobal(st->kids[0]->sval);
+    }
+
+    // 函数体里的隐式全局（setup() 里 hero = actor(...) 这种写法）
+    {
+        std::map<std::string, bool> declared, seen;
+        collectDeclared(prog.root, declared);
+        for (size_t i = 0; i < prog.root->kids.size(); i++) {
+            AstNode* st = prog.root->kids[i];
+            if (st->kind == N_ASSIGN && st->kids[0]->kind == N_IDENT) seen[st->kids[0]->sval] = true;
+        }
+        std::vector<std::string> extra;
+        collectImplicit(prog.root, declared, seen, extra);
+        for (size_t i = 0; i < extra.size(); i++) c.newGlobal(extra[i]);
     }
 
     // 先登记所有函数

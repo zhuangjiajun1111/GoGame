@@ -54,26 +54,50 @@ def popen(cmd, **kw):
         return subprocess.Popen(cmd, **kw)
 
 
+def _spawn_with_output(cmd, cwd, out_path, timeout, hide):
+    """启动一次，stdout 落到文件。hide=True 用 CREATE_NO_WINDOW，
+    否则用 STARTUPINFO 的隐藏窗口（宿主没有控制台时更稳）。"""
+    kw = {'cwd': cwd, 'stdout': None, 'stderr': subprocess.STDOUT, 'stdin': subprocess.DEVNULL}
+    if os.name == 'nt':
+        if hide:
+            kw['creationflags'] = NO_WINDOW
+        else:
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 0          # SW_HIDE
+            kw['startupinfo'] = si
+    with open(out_path, 'wb') as fo:
+        kw['stdout'] = fo
+        p = popen(cmd, **kw)
+        p.wait(timeout=timeout)
+    with open(out_path, 'rb') as fi:
+        return p.returncode, fi.read()
+
+
 def run_capture(cmd, cwd=None, timeout=60):
     """运行子进程并收集输出。用临时文件而不是管道：
-    在无控制台的宿主进程里，Windows 管道偶发失效（子进程 rc=5 且无输出）。"""
+    在无控制台的宿主进程里，Windows 管道偶发失效。
+    宿主控制台被关掉时子进程会直接 rc=5（拒绝访问、无输出），
+    所以失败就换一种启动方式再试几轮，不要一次失败就当真的失败。"""
     tmp = None
     try:
         fd, tmp = tempfile.mkstemp(prefix='ggs_out_', suffix='.txt')
         os.close(fd)
-        with open(tmp, 'wb') as fo:
-            p = popen(cmd, cwd=cwd, stdout=fo, stderr=subprocess.STDOUT)
-            p.wait(timeout=timeout)
-        with open(tmp, 'rb') as fi:
-            data = fi.read()
-        if p.returncode == 5 and not data:
-            time.sleep(0.12)
-            with open(tmp, 'wb') as fo:
-                p = popen(cmd, cwd=cwd, stdout=fo, stderr=subprocess.STDOUT)
-                p.wait(timeout=timeout)
-            with open(tmp, 'rb') as fi:
-                data = fi.read()
-        return p.returncode, data.decode('utf-8', 'replace')
+        code, data = 0, b''
+        # 尝试序列：先无控制台，再隐藏窗口，交替几轮
+        for attempt, hide in enumerate((True, False, True, False)):
+            try:
+                code, data = _spawn_with_output(cmd, cwd, tmp, timeout, hide)
+            except Exception as e:
+                sys.stderr.write('run_capture 第 %d 次失败 %s: %r\n' % (attempt + 1, cmd, e))
+                sys.stderr.flush()
+                code, data = -1, b''
+            if code == 0 and data:
+                return code, data.decode('utf-8', 'replace')
+            if code not in (5, -1) or data:
+                break                   # 真的报错了（有输出），不用再试
+            time.sleep(0.15)
+        return code, data.decode('utf-8', 'replace')
     except Exception as e:
         sys.stderr.write('run_capture 失败 %s: %r\n' % (cmd, e))
         sys.stderr.flush()
@@ -91,7 +115,7 @@ def ensure_dirs():
         os.makedirs(PROJECTS)
 
 
-def safe_project(name):
+def safe_project_dir(name):
     if not name:
         return None
     name = name.replace('\\', '/').strip('/')
@@ -101,6 +125,81 @@ def safe_project(name):
     if not os.path.isdir(p):
         return None
     return p
+
+
+# ---------------------------------------------------------------- 外部项目
+# projects/ 里的项目直接用目录名当键；磁盘上任意位置的项目用 "ext-哈希" 当键，
+# 真实路径记在 editor/.external.json 里。这样前端不用关心项目到底在哪。
+EXTERNAL_FILE = os.path.join(ROOT, '.external.json')
+
+
+def load_external():
+    try:
+        with open(EXTERNAL_FILE, 'r', encoding='utf-8') as f:
+            d = json.load(f)
+        if not isinstance(d, dict):
+            return {}
+    except Exception:
+        return {}
+    # 目录没了（U 盘拔了 / 手动删了）就别再挂在列表里，顺手把登记表清干净
+    alive = {k: v for k, v in d.items() if isinstance(v, str) and os.path.isdir(v)}
+    if len(alive) != len(d):
+        save_external(alive)
+    return alive
+
+
+def save_external(d):
+    try:
+        with open(EXTERNAL_FILE, 'w', encoding='utf-8') as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+    except Exception:
+        pass
+
+
+EXTERNAL = load_external()
+
+
+def project_key(path):
+    """磁盘路径 -> 项目键。projects/ 里面返回目录名，外面返回 ext-xxx"""
+    ap = os.path.abspath(path)
+    base = os.path.abspath(PROJECTS)
+    rel = None
+    try:
+        rel = os.path.relpath(ap, base)
+    except Exception:
+        rel = None
+    if rel and not rel.startswith('..') and os.sep not in rel and rel != '.':
+        return rel
+    key = 'ext-' + hashlib.md5(ap.lower().encode('utf-8')).hexdigest()[:10]
+    EXTERNAL[key] = ap
+    save_external(EXTERNAL)
+    return key
+
+
+def resolve_project(key):
+    if not key:
+        return None
+    if key in EXTERNAL:
+        p = EXTERNAL[key]
+        return p if os.path.isdir(p) else None
+    return safe_project_dir(key)
+
+
+def looks_like_project(d):
+    return os.path.isfile(os.path.join(d, 'project.json')) or os.path.isfile(os.path.join(d, 'main.ggs'))
+
+
+def list_drives():
+    out = []
+    if os.name == 'nt':
+        for c in 'CDEFGHIJKLMNOPQRSTUVWXYZ':
+            p = c + ':\\'
+            if os.path.isdir(p):
+                out.append({'name': p, 'path': p})
+    else:
+        out.append({'name': '/', 'path': '/'})
+    return out
+
 
 
 def safe_rel(path):
@@ -714,17 +813,51 @@ class Handler(BaseHTTPRequestHandler):
                 scripts = [f['path'] for f in m['files']]
                 out.append({'name': name, 'hasMain': os.path.isfile(os.path.join(d, 'main.ggs')),
                             'scripts': len(scripts), 'actors': count_nodes(m['nodes']),
-                            'mtime': int(os.path.getmtime(d))})
+                            'mtime': int(os.path.getmtime(d)), 'external': False})
+            # 外部项目（磁盘上别的位置）：只列还存在的
+            for key, ap in list(EXTERNAL.items()):
+                if not os.path.isdir(ap):
+                    continue
+                try:
+                    m = read_manifest(ap)
+                    out.append({'name': key, 'label': os.path.basename(ap.rstrip('\\/')) or ap,
+                                'path': ap, 'hasMain': os.path.isfile(os.path.join(ap, 'main.ggs')),
+                                'scripts': len(m['files']), 'actors': count_nodes(m['nodes']),
+                                'mtime': int(os.path.getmtime(ap)), 'external': True})
+                except Exception:
+                    continue
             return self._json(out)
 
+        if path == '/api/fslist':
+            raw = (query.get('path') or '').strip()
+            if not raw:
+                return self._json({'path': '', 'parent': None, 'dirs': [], 'drives': list_drives()})
+            ap = os.path.abspath(raw)
+            if not os.path.isdir(ap):
+                return self._json({'error': '目录不存在：' + ap}, 404)
+            dirs = []
+            try:
+                for nm in sorted(os.listdir(ap), key=lambda s: s.lower()):
+                    fp = os.path.join(ap, nm)
+                    if nm.startswith('.') or nm.startswith('$') or not os.path.isdir(fp):
+                        continue
+                    dirs.append({'name': nm, 'path': fp, 'isProject': looks_like_project(fp)})
+            except OSError as e:
+                return self._json({'error': '读不了这个目录：%s' % e}, 403)
+            parent = os.path.dirname(ap.rstrip('\\/'))
+            if not parent or parent == ap or len(ap.rstrip('\\/')) <= 2:
+                parent = None
+            return self._json({'path': ap, 'parent': parent, 'dirs': dirs,
+                               'isProject': looks_like_project(ap)})
+
         if path == '/api/manifest':
-            d = safe_project(query.get('project'))
+            d = resolve_project(query.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             return self._json(read_manifest(d))
 
         if path == '/api/scene':
-            d = safe_project(query.get('project'))
+            d = resolve_project(query.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             name = (query.get('name') or '').strip()
@@ -734,19 +867,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(sc)
 
         if path == '/api/scenes':
-            d = safe_project(query.get('project'))
+            d = resolve_project(query.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             return self._json(list_scenes(d))
 
         if path == '/api/files':
-            d = safe_project(query.get('project'))
+            d = resolve_project(query.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             return self._json(project_files(d))
 
         if path == '/api/file':
-            d = safe_project(query.get('project'))
+            d = resolve_project(query.get('project'))
             rel = safe_rel(query.get('path'))
             if not d or not rel:
                 return self._json({'error': '参数错误'}, 400)
@@ -765,7 +898,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(player_symbols())
 
         if path == '/api/ast':
-            d = safe_project(query.get('project'))
+            d = resolve_project(query.get('project'))
             rel = safe_rel(query.get('path'))
             if not d or not rel:
                 return self._json({'error': '参数错误'}, 400)
@@ -794,7 +927,7 @@ class Handler(BaseHTTPRequestHandler):
                                'lines': lines[since:], 'total': len(lines)})
 
         if path == '/api/check':
-            d = safe_project(query.get('project'))
+            d = resolve_project(query.get('project'))
             rel = safe_rel(query.get('path'))
             if not d or not rel:
                 return self._json({'error': '参数错误'}, 400)
@@ -803,7 +936,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': code == 0, 'message': out.strip()})
 
         if path == '/api/git':
-            d = safe_project(query.get('project'))
+            d = resolve_project(query.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             if not git_available():
@@ -817,7 +950,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(net_search(q))
 
         if path == '/api/shot':
-            d = safe_project(query.get('project'))
+            d = resolve_project(query.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             res = make_shot(d)
@@ -864,7 +997,7 @@ class Handler(BaseHTTPRequestHandler):
         body = self._read_json()
 
         if path == '/api/save':
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             rel = safe_rel(body.get('path'))
             if not d or not rel:
                 return self._json({'error': '参数错误'}, 400)
@@ -877,7 +1010,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': True})
 
         if path == '/api/manifest':
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             m = body.get('manifest')
@@ -887,7 +1020,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': True})
 
         if path in ('/api/node', '/api/actor'):
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             scene = (body.get('scene') or '').strip()
@@ -912,7 +1045,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(res)
 
         if path == '/api/scene':
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             name = (body.get('name') or '').strip()
@@ -970,7 +1103,14 @@ class Handler(BaseHTTPRequestHandler):
             name = ''.join(c for c in name if c not in '\\/:*?"<>|').strip()
             if not name:
                 return self._json({'error': '项目名不能为空'}, 400)
-            d = os.path.join(PROJECTS, name)
+            base = (body.get('dir') or '').strip()
+            if base:
+                base = os.path.abspath(base)
+                if not os.path.isdir(base):
+                    return self._json({'error': '目标文件夹不存在：' + base}, 400)
+                d = os.path.join(base, name)
+            else:
+                d = os.path.join(PROJECTS, name)
             if os.path.isdir(d):
                 return self._json({'error': '项目已存在'}, 400)
             os.makedirs(d)
@@ -995,10 +1135,33 @@ class Handler(BaseHTTPRequestHandler):
             m['name'] = name
             m['window']['title'] = name
             write_manifest(d, m)
-            return self._json({'ok': True, 'name': name})
+            return self._json({'ok': True, 'name': project_key(d), 'path': d})
+
+        if path == '/api/attach':
+            # 打开磁盘上任意位置的项目
+            raw = (body.get('path') or '').strip().strip('"')
+            if not raw:
+                return self._json({'error': '路径不能为空'}, 400)
+            ap = os.path.abspath(raw)
+            if not os.path.isdir(ap):
+                return self._json({'error': '这文件夹不存在：' + ap}, 404)
+            if not looks_like_project(ap):
+                return self._json({'error': '这文件夹里没有 project.json 或 main.ggs，不像 GoGame 项目'}, 400)
+            key = project_key(ap)
+            return self._json({'ok': True, 'project': key, 'path': ap,
+                               'name': os.path.basename(ap.rstrip('\\/')) or ap})
+
+        if path == '/api/detach':
+            # 只是从列表里拿掉，不删磁盘上的东西
+            key = (body.get('project') or '').strip()
+            if key in EXTERNAL:
+                EXTERNAL.pop(key, None)
+                save_external(EXTERNAL)
+                return self._json({'ok': True})
+            return self._json({'error': '只有外部项目才能移出列表'}, 400)
 
         if path == '/api/deletefile':
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             rel = safe_rel(body.get('path'))
             if not d or not rel:
                 return self._json({'error': '参数错误'}, 400)
@@ -1016,7 +1179,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'error': '文件不存在'}, 404)
 
         if path == '/api/renamefile':
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             old = safe_rel(body.get('from'))
             new = safe_rel(body.get('to'))
             if not d or not old or not new:
@@ -1041,7 +1204,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': True})
 
         if path == '/api/newfile':
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             rel = safe_rel(body.get('path'))
             if not d or not rel:
                 return self._json({'error': '参数错误'}, 400)
@@ -1061,7 +1224,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': True})
 
         if path == '/api/upload':
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             rel = safe_rel(body.get('path'))
             if not d or not rel:
                 return self._json({'error': '参数错误'}, 400)
@@ -1078,7 +1241,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': True})
 
         if path == '/api/run':
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             only = safe_rel(body.get('path'))
@@ -1096,7 +1259,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': True})
 
         if path == '/api/export':
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             m = read_manifest(d)
@@ -1124,6 +1287,36 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({'ok': ok, 'message': msg.strip(), 'mode': 'folder',
                                    'dir': os.path.relpath(out, GAME_ROOT).replace('\\', '/'),
                                    'files': files, 'size': size})
+            if mode == 'ggp':
+                # 项目包：一个独立文件，谁有 ggplayer.exe 谁就能跑（含 ESP32 移植版）
+                if not name.lower().endswith('.ggp'):
+                    name += '.ggp'
+                out = os.path.join(d, 'dist', name)
+                if not os.path.isdir(os.path.dirname(out)):
+                    os.makedirs(os.path.dirname(out))
+                code, msg = run_capture([PLAYER, '--export-ggp', out, d, '1' if m.get('encrypt', True) else '0'], d, 180)
+                ok = code == 0 and os.path.isfile(out)
+                size = os.path.getsize(out) if ok else 0
+                return self._json({'ok': ok, 'message': msg.strip(), 'mode': 'ggp',
+                                   'file': 'dist/' + name, 'size': size,
+                                   'abs': out})
+            if mode == 'apk':
+                # Android 安装包：先导出 .ggp，再交给 tools/build_apk.py 走 NDK + aapt2 + apksigner
+                # 桌面上显示的名字：优先开场文字（一般就是中文游戏名），其次窗口标题
+                label = (m.get('splash') or {}).get('text') or (m.get('window') or {}).get('title') or name
+                if not name.lower().endswith('.apk'):
+                    name += '.apk'
+                out = os.path.join(d, 'dist', name)
+                if not os.path.isdir(os.path.dirname(out)):
+                    os.makedirs(os.path.dirname(out))
+                script = os.path.join(GAME_ROOT, 'tools', 'build_apk.py')
+                code, msg = run_capture([sys.executable, script, d, out, label], d, 1200)
+                ok = code == 0 and os.path.isfile(out)
+                size = os.path.getsize(out) if ok else 0
+                if ok:
+                    msg = '已生成 %s（%.1f MB），传手机安装即可运行' % (name, size / 1048576.0)
+                return self._json({'ok': ok, 'message': msg.strip(), 'mode': 'apk',
+                                   'file': 'dist/' + name, 'size': size, 'abs': out})
             if not name.lower().endswith('.exe'):
                 name += '.exe'
             out = os.path.join(d, name)
@@ -1134,7 +1327,7 @@ class Handler(BaseHTTPRequestHandler):
                                'file': name, 'size': size})
 
         if path == '/api/openfolder':
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             if d:
                 target = d
                 sub = safe_rel(body.get('sub'))
@@ -1149,7 +1342,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'ok': True})
 
         if path == '/api/git':
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             if not git_available():
@@ -1187,7 +1380,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'error': '未知 Git 操作'}, 400)
 
         if path == '/api/net/download':
-            d = safe_project(body.get('project'))
+            d = resolve_project(body.get('project'))
             if not d:
                 return self._json({'error': '项目不存在'}, 404)
             url = (body.get('url') or '').strip()

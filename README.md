@@ -16,11 +16,23 @@
   条件/取值也是积木（按键、我的节点、跨节点调用…），还能往槽里塞一块可编辑的表达式影子块；
 - **一个项目多个脚本**：每个 `.ggs` 可以绑一个节点，也可以一次绑多个节点；`callOn` 能直接调别的节点里的函数并拿回返回值；
 - **既是解释执行，也能编译**：编辑器里点运行立刻跑，导出得到一个**加密的单文件 exe**；
+- **三种发布方式**：单文件 exe、exe + game.pak 文件夹、**`.ggp` 项目包**（一个文件装下字节码 + 素材 + 清单，
+  任何平台只要有运行器就能跑，为 ESP32 这类单片机准备）、**Android `.apk`**（同一份引擎换成 Android 后端，
+  装手机上直接玩）；
+- **两个完整成品游戏**：`projects/snake`（贪吃蛇）、`projects/tetris`（俄罗斯方块），
+  从状态机、消行、7 袋随机到最高分存档都是脚本写的，可以直接玩、直接改；
 - **协程**：`wait` 睡一会、`wake` 并行、`await` 等结果，函数之间可以互相唤醒；
 - **纯 C++11 + 纯软件渲染**：零第三方依赖，核心与平台无关，为移植 ESP32 留了窄接口；
-- **编辑器像真的游戏编辑器**：节点树面板、场景切换、碰撞箱编辑器、检查器、停靠面板、Git、联网素材库。
+- **编辑器像真的游戏编辑器**：节点树面板、场景切换、碰撞箱编辑器、检查器、停靠面板、Git、联网素材库；
+  项目放在**磁盘任意位置**都能打开、也能在别处新建（不必塞进 `projects/`）。
 
 ![编辑器界面](docs/编辑器界面.png)
+
+两个成品示例（都是脚本写的，直接玩、直接改）：
+
+| 贪吃蛇 `projects/snake` | 俄罗斯方块 `projects/tetris` |
+| --- | --- |
+| ![贪吃蛇](docs/贪吃蛇.png) | ![俄罗斯方块](docs/俄罗斯方块.png) |
 
 ---
 
@@ -32,12 +44,16 @@
 
 1. 左边「项目」→ 先选 **`world`**（大世界示例：城镇 / 野外 / 洞穴三个场景、村民、史莱姆、宝箱、传送门），
    想看更小的例子就选 `physics`（节点树 / 物理 / 场景演示）、`multifile`（多脚本示例）、`demo`（单脚本入门）；
+   想直接玩就选 **`snake`**（贪吃蛇，方向键转向、空格暂停、`R` 重开）或
+   **`tetris`**（俄罗斯方块，←→ 移动、↑ 旋转、空格落底、`P` 暂停）；
 2. 点 **运行**（或 `F5`）打开游戏窗口；world 里 ←/→ 走、空格跳，走到门边自动传送；
    physics 里空格跳、`1`/`2` 切场景、`R` 重载；
 3. 左侧「场景」顶部下拉选要编辑的场景文件，点节点在视口里拖动，`Alt+拖动` 挪碰撞箱；
    右边检查器能加多个碰撞箱、选物理体类型、挂子节点；
 4. 脚本标签页上方切 **代码 / 积木 / 分屏**，两边改的是同一份源码；
-5. 点 **导出** → 单文件 exe 或整个文件夹（节点树、场景文件一起打包），拷走就能玩。
+5. 点 **导出** → 单文件 exe / 文件夹 / `.ggp` 项目包 / Android `.apk`，拷走就能玩；
+6. 项目不在 `projects/` 里也行：项目面板的 **「打开」** 按钮可以挑磁盘任意目录，
+   **「+」** 新建时也能指定放到哪个文件夹。
 
 没有 Python 也能用命令行：
 
@@ -69,8 +85,12 @@ GoGame/
 │  │  ├─ ggs_bind.h           把 C++ 函数暴露给脚本
 │  │  ├─ ggs_json.*           极简 JSON（读 project.json）
 │  │  ├─ ggs_hal.h            平台抽象层（移植只改这里）
+│  │  ├─ ggs_project.*        平台无关的项目装载 / 运行（桌面与 Android 共用）
 │  │  └─ hal_win32.cpp        Win32 实现：GDI 窗口 + 字体 + waveOut
+│  ├─ android/                Android 运行器：EGL+GLES2 上屏、stb_truetype 中文、触摸手势
 │  └─ bin/ggplayer.exe        引擎可执行文件
+├─ tools/
+│  └─ build_apk.py            不用 Gradle 的 APK 打包（NDK + aapt2 + zipalign + apksigner）
 ├─ editor/
 │  ├─ server.py               本地服务（只用标准库）
 │  └─ web/
@@ -82,6 +102,8 @@ GoGame/
 │  ├─ world/                  ★ 大世界示例：3 场景 + 一脚本绑多节点 + 跨节点调用
 │  │  └─ scenes/              town.scene、field.scene、cave.scene
 │  ├─ demo/                   单脚本入门示例
+│  ├─ snake/                  ★ 贪吃蛇成品（单一 .ggs，约 400 行）
+│  ├─ tetris/                 ★ 俄罗斯方块成品（7 种方块 / 消行 / 7 袋随机 / 最高分）
 │  ├─ multifile/              多脚本 + 节点绑定示例
 │  ├─ keydemo/                按键与自定义键位
 │  └─ physics/                节点树 / 多碰撞箱 / 物理 / 场景文件演示
@@ -95,7 +117,7 @@ GoGame/
 │  ├─ C++函数绑定.md          用 C++ 给脚本加函数
 │  ├─ 语言手册.md             语法、协程、多脚本、项目清单、发布
 │  ├─ 函数参考.md             204 个内置函数速查
-│  └─ ESP32移植说明.md        嵌入式移植路线
+│  └─ ESP32移植说明.md        嵌入式移植路线（含 `.ggp` 解释器骨架）
 ├─ 启动编辑器.bat
 └─ 编译引擎.bat
 ```
@@ -116,7 +138,8 @@ GoGame/
 | 联网素材 | 搜 Wikimedia Commons，一键下载到项目（仅图片/音频/文本，≤10MB） |
 | Git | 初始化、改动列表、历史、提交、拉取、推送 |
 | 预览截图 | 后台跑 30 帧，把真实画面叠在视口上 |
-| 导出 | 单文件 exe / 文件夹（exe + game.pak + readme）；可选**不弹控制台黑窗口**（改 PE Subsystem，出错用弹窗） |
+| 导出 | 单文件 exe / 文件夹（exe + game.pak + readme）/ `.ggp` 项目包 / Android `.apk`；可选**不弹控制台黑窗口**（改 PE Subsystem，出错用弹窗） |
+| 外部项目 | 项目面板「打开」挑磁盘任意目录，新建时可指定文件夹；外部项目在列表里标 `外`，路径记在 `editor/.external.json` |
 | 启动动画 | `project.json` 里配 `splash`：图 + 文字 + 淡入淡出 + 进度条，按键可跳过 |
 
 ---
@@ -146,14 +169,24 @@ GoGame/
 | 背景尺寸 | `background.width/height` 自定绘制尺寸（0 = 原图），`setBackgroundSize` 运行时改 |
 | 按键 | `key`/`keyPressed` 查物理键；`bindKey` 把多个键绑成一个动作；`saveKeys`/`loadKeys` 记住玩家的改键 |
 | 更多函数 | 绘制、图片、相机、补间、粒子、按钮、进度条、存档…共 204 个 |
+| 项目包 `.ggp` | `--export-ggp out.ggp 目录 [1\|0]` 导出；`--info` 看包内容；`ggplayer game.ggp` 直接运行；`loadBundleFromBytes()` 从内存装载（Android / ESP32 走这条） |
+| 跨平台 | `ggs_project.*` 抽出全部平台无关逻辑（装载 / 启动动画 / 主循环）；`ggs_hal.h` 只要求实现窗口、输入、文字、音频、计时、存档路径；Android 版就是同一份源码换了套 HAL |
 | 扩展 | `ggs_bind.h`：`GGS_FN` + `GGS_REG` 把任意 C++ 函数变成脚本函数 |
 
 ---
 
 ## 打包与加密
 
+单文件 exe（exe 尾部拼一个包）：
+
 ```
 [exe 本体] + GGSPK2 + 加密条目… + 索引 + 长度 + GGSPKG02
+```
+
+`.ggp` 项目包（纯数据，没有 exe 头，整份文件就是一个 GGSPK2）：
+
+```
+GGSPK2 + 加密条目（project.json / *.ggb 字节码 / 场景 / 素材）+ 索引
 ```
 
 - 导出时所有 `.ggs` 编译成字节码，**源码不进包**；
@@ -161,11 +194,32 @@ GoGame/
 - 读包时从文件末尾倒着找 `GGSPKG02`，所以 exe 和包可以拼在一个文件里；
 - 兼容旧的明文包（`GGSPK1`），老项目不会失效。
 
+三种发布方式对比：
+
+| 方式 | 产物 | 谁来运行 | 适用 |
+| --- | --- | --- | --- |
+| 单文件 | `game.exe` | Windows | 发给同学，双击就玩 |
+| 文件夹 | `game.exe` + `game.pak` | Windows | 网盘分发、素材分层 |
+| 项目包 | `game.ggp` | 任何实现了 GGSPK2 解析器的运行器（`ggplayer game.ggp`） | ESP32 / 树莓派 / 自己写的播放器 |
+| Android | `game.apk` | 安卓手机（arm64-v8a，已签名） | 直接装机试玩 |
+
 验证一下：
 
 ```
 findstr /C:"游戏里的某句话" game.exe    回车后应该是 0 命中
+engine\bin\ggplayer.exe --info game.ggp   看包里到底装了什么
 ```
+
+Android 包的做法（`tools/build_apk.py`，不需要 Gradle / Android Studio）：
+
+```
+ndk-build 出 libggplayer.so（引擎本体，逐字节同一份源码）
+  → aapt2 link 出空 APK（清单直接把 android.app.NativeActivity 当入口，里面没有一行 Java）
+  → 塞进 lib/arm64-v8a/libggplayer.so 和 assets/game.ggp
+  → zipalign -f 4 → apksigner sign
+```
+
+手机上：**单指滑动 = 方向键**（贪吃蛇转向、俄罗斯方块移动），**单指点按 = 鼠标左键**，**双指点按 = 空格**。
 
 ---
 
