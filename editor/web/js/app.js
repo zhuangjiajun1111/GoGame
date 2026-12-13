@@ -75,7 +75,9 @@
         const n = U.find(state.nodes, id);
         if (n && n.script) openFile(n.script);
         else GGS.toast('这个节点还没有绑定脚本', 'err');
-      }
+      },
+      onPaintTile: onPaintTile,
+      onPaintEnd: function () { saveActive(); }
     });
   }
 
@@ -87,14 +89,66 @@
       onShapeDelete: function (node, shape) { shapeDelete(node, shape); },
       onDelete: function (node) { nodeDelete(node); },
       onDuplicate: function (node) { nodeDuplicate(node); },
-      onAddChild: function (node) { nodeNew(node.id); },
+      onAddChild: function (node, type) { nodeNew(node.id, type); },
       onSelect: function (id, shapeId) { selectNode(id, shapeId); },
       onOpenScript: function (node) {
         if (node.script) openFile(node.script);
         else GGS.toast('这个节点还没有绑定脚本', 'err');
       },
-      onPreview: function () { state.viewport.refresh(); }
+      onPreview: function () { state.viewport.refresh(); },
+      onManifestChange: function (m, key) { onManifestField(m, key); },
+      onPaintTilePick: function (tile) {
+        if (state.viewport.paint) state.viewport.paint.tile = tile || 1;
+        else startPaint(tile);
+      },
+      onPaintStart: function (node, tile) { startPaint(tile, node.id); },
+      onPaintStop: function () { stopPaint(); }
     });
+  }
+
+  // 项目设置改了：重新按 manifest 刷新视口背景 / 尺寸，再存盘
+  let manifestSaveTimer = null;
+  function onManifestField(m, key) {
+    if (key === 'background.image' || key === 'background.mode' ||
+        key === 'background.width' || key === 'background.height' ||
+        key === 'window.width' || key === 'window.height') {
+      state.viewport.setManifest(m);
+    }
+    clearTimeout(manifestSaveTimer);
+    manifestSaveTimer = setTimeout(function () {
+      GGS.api.post('/api/manifest', { project: state.project, manifest: m }).then(function (r) {
+        if (r && r.error) GGS.toast(r.error, 'err');
+      });
+    }, 350);
+  }
+
+  /* ================= 瓦片画笔 ================= */
+  let paintNodeId = '';
+
+  function startPaint(tile, nodeId) {
+    const node = nodeId ? U.find(state.nodes, nodeId)
+      : (paintNodeId ? U.find(state.nodes, paintNodeId) : (state.nodes || []).filter(function (n) { return n.type === 'tilemap'; })[0]);
+    if (!node) { GGS.toast('先选中一个瓦片地图节点', 'err'); return; }
+    paintNodeId = node.id;
+    state.inspector.paintNode = node.id;
+    state.viewport.setPaint({ nodeId: node.id, tile: tile || 1, autotile: !!node.autoTile });
+    GGS.toast('画笔已开启：左键画瓦片 ' + (tile || 1) + '，右键擦除' +
+      (node.autoTile ? '，自动拼接已开' : ''), 'ok', 2500);
+  }
+
+  function stopPaint() {
+    state.viewport.setPaint(null);
+    state.inspector.paintNode = '';
+    state.inspector.render();
+  }
+
+  // 画了一格：原地更新节点并存盘（不等待，连点也不卡）
+  let paintSaveTimer = null;
+  function onPaintTile(node, col, row, idx) {
+    void col; void row; void idx;
+    sendUpdate(node);
+    clearTimeout(paintSaveTimer);
+    paintSaveTimer = setTimeout(function () { saveActive(); }, 700);
   }
 
   function initPanels() {
@@ -239,7 +293,8 @@
       files: state.files,
       scenes: state.scenes,
       nodes: state.nodes,
-      sceneName: state.editScene
+      sceneName: state.editScene,
+      project: state.project
     };
   }
 
@@ -464,14 +519,19 @@
   }
 
   /* ================= 节点增删改 ================= */
-  function nodeNew(parentId) {
+  function nodeNew(parentId, presetType) {
     if (!state.project) return;
     const imgs = state.files.filter(function (f) { return f.kind === 'image'; });
     const imgOpts = ['<option value="">（无图片）</option>'].concat(imgs.map(function (f) {
       return '<option value="' + GGS.escape(f.path) + '">' + GGS.escape(f.path) + '</option>';
     })).join('');
-    const typeOpts = U.TYPES.map(function (t, i) {
-      return '<option value="' + t.k + '"' + (i === 0 ? ' selected' : '') + '>' + t.label + '（' + t.k + '）</option>';
+    const keep = function (t) {
+      if (presetType) return t.k === presetType;
+      return false;
+    };
+    const typeOpts = U.TYPES.map(function (t) {
+      const sel = presetType ? keep(t) : (t.k === 'actor');
+      return '<option value="' + t.k + '"' + (sel ? ' selected' : '') + '>' + t.label + '（' + t.k + '）</option>';
     }).join('');
     const parent = parentId ? U.find(state.nodes, parentId) : null;
     const scripts = (state.manifest.files || []).map(function (f) { return f.path; });
@@ -500,9 +560,16 @@
           node: {
             name: name, type: type, image: image, script: script,
             x: Math.round(w), y: Math.round(h),
-            w: type === 'area' ? 120 : 0, h: type === 'area' ? 80 : 0,
+            w: type === 'area' ? 120 : (type === 'shape' ? 32 : 0),
+            h: type === 'area' ? 80 : (type === 'shape' ? 16 : 0),
             body: type === 'area' ? 'area' : '',
-            text: type === 'label' ? '文字' : ''
+            text: type === 'label' ? '文字' : '',
+            kind: type === 'shape' ? 'rect' : undefined,
+            solid: type === 'shape' ? true : undefined,
+            trigger: type === 'shape' ? false : undefined,
+            enabled: type === 'shape' ? true : undefined,
+            layer: type === 'shape' ? 1 : undefined,
+            mask: type === 'shape' ? 2147483647 : undefined
           }
         }, {
           after: function (r) { if (r.id) selectNode(r.id, ''); }
@@ -906,7 +973,14 @@
     const files = state.manifest.files || [];
     let ref = files.filter(function (f) { return f.path === t.path; })[0];
     if (!ref) { ref = { path: t.path, actor: '', bc: '' }; files.push(ref); }
-    ref.actor = node ? (node.name || '') : '';
+    // 这个文件已经绑了多个节点（files[].actors）：并进去，别把整组覆盖掉
+    if (ref.actors && ref.actors.length) {
+      const nm = node ? (node.name || '') : '';
+      if (nm && ref.actors.indexOf(nm) < 0) ref.actors.push(nm);
+      ref.actor = '';
+    } else {
+      ref.actor = node ? (node.name || '') : '';
+    }
     GGS.api.post('/api/manifest', { project: state.project, manifest: state.manifest })
       .then(function () { reloadManifest().then(function () { reloadFiles(); }); });
   }
@@ -1116,9 +1190,11 @@
   function exportGame(mode) {
     if (!state.project) return;
     saveActive();
+    const cslBox = $('ddConsole');
+    const consoleOn = cslBox ? cslBox.checked : true;
     GGS.setRunState('正在打包…');
     GGS.toast(mode === 'folder' ? '正在导出文件夹…' : '正在导出单文件…');
-    GGS.api.post('/api/export', { project: state.project, mode: mode }).then(function (r) {
+    GGS.api.post('/api/export', { project: state.project, mode: mode, console: consoleOn }).then(function (r) {
       GGS.setRunState('就绪');
       switchBottom('out');
       if (r.ok) {
@@ -1127,7 +1203,8 @@
           GGS.consoleWrite('✓ 已导出文件夹 ' + r.dir + '（exe + game.pak，已加密）', 'ln-info');
         } else {
           GGS.toast('导出成功：' + r.file + '（' + (r.size / 1048576).toFixed(1) + ' MB）', 'ok', 6000);
-          GGS.consoleWrite('✓ 已导出 ' + r.file + '（' + (r.size / 1048576).toFixed(1) + ' MB，字节码 + 加密）', 'ln-info');
+          GGS.consoleWrite('✓ 已导出 ' + r.file + '（' + (r.size / 1048576).toFixed(1) + ' MB，字节码 + 加密' +
+            (consoleOn ? '，带控制台' : '，无控制台') + '）', 'ln-info');
         }
       } else {
         GGS.toast('导出失败：' + (r.message || ''), 'err', 6000);
@@ -1366,6 +1443,13 @@
     const dd = $('ddExport');
     $('btnExport').onclick = function (e) {
       e.stopPropagation();
+      if (!dd.classList.contains('open')) {
+        // 从 project.json 读回上次的选择
+        GGS.api.get('/api/manifest?project=' + encodeURIComponent(state.project)).then(function (m) {
+          const box = $('ddConsole');
+          if (box && m) box.checked = (m.console !== false);
+        }).catch(function () {});
+      }
       dd.classList.toggle('open');
     };
     Array.prototype.forEach.call(dd.querySelectorAll('.dd-item'), function (it) {

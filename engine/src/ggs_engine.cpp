@@ -25,7 +25,10 @@ Node::Node()
       onFloor(false), onWall(false), onCeiling(false), floorNx(0), floorNy(0),
       img(-1), w(32), h(32), animCols(1), animRows(1), animFrame(0), animCount(1),
       animFPS(8), animTime(0), animLoop(true), flipSign(0), textSize(16), textColor(0xFFFFFFFF),
-      fillColor(0), unit(0), fromScene(false) {}
+      fillColor(0), shapeId(0), shapeKind("rect"), trigger(false), layer(1),
+      mask(0x7FFFFFFF), shapeOn(true), animCur(-1), animPlaying(false), animOwner(0),
+      tileSet(-1), tileW(32), tileH(32), tileCols(0), tileRows(0), sheetCols(1), tileShapeBase(0),
+      unit(0), fromScene(false) {}
 
 Engine::Engine()
     : winW(800), winH(600), created(false), createdNow(false), wantQuit(false), needRestart(false),
@@ -36,7 +39,7 @@ Engine::Engine()
       gravityX(0), gravityY(0), physicsIterations(4), physicsSubSteps(4), maxFallSpeed(3000),
       camX(0), camY(0), camActive(false), camSmooth(true), camLerpSpeed(8), camNode(0),
       shakeAmt(0), shakeTime(0), shakeDur(0), bgImage(-1), bgMode("repeat"), bgParallax(1.0),
-      bgScrollX(0), bgScrollY(0), audioOn(false), musicHandle(-1), musicVolume(0.6),
+      bgScrollX(0), bgScrollY(0), bgW(0), bgH(0), audioOn(false), musicHandle(-1), musicVolume(0.6),
       clearedThisFrame(false), autoBgDrawn(false), debugShapes(false) {
     engineSetGlobal(this);
     Node* root = new Node();
@@ -145,6 +148,11 @@ void Engine::removeNode(int id) {
     std::vector<int> kids = n->children;
     for (size_t i = 0; i < kids.size(); i++) removeNode(kids[i]);
 
+    if (n->shapeId) {
+        // 用节点方式建的箱子：箱子挂在祖先身上，删节点时要一起删
+        removeShape(n->shapeId);
+        n->shapeId = 0;
+    }
     clearShapes(id);
     detachNode(id);
     n->alive = false;
@@ -645,8 +653,14 @@ void Engine::updateNodes() {
     for (size_t i = 1; i < nodes.size(); i++) {
         Node* n = nodes[i];
         if (!n || !n->alive) continue;
-        // 动画
-        if (n->img >= 0 && n->animCount > 1 && n->animFPS > 0) {
+        // 动画（有命名动画组的节点由 syncAnimNodes 负责，这里只管老的整体帧动画）
+        if (n->anims.empty() && !n->animImages.empty()) {
+            n->animTime += dt;
+            int cnt = (int)n->animImages.size();
+            int f = n->animFPS > 0 ? (int)(n->animTime * n->animFPS) : 0;
+            n->animFrame = cnt > 0 ? ((f % cnt) + cnt) % cnt : 0;
+            if (n->animFrame >= 0 && n->animFrame < cnt) n->img = n->animImages[n->animFrame];
+        } else if (n->anims.empty() && n->img >= 0 && n->animCount > 1 && n->animFPS > 0) {
             n->animTime += dt;
             int f = (int)(n->animTime * n->animFPS);
             if (n->animLoop) f %= n->animCount;
@@ -678,7 +692,9 @@ void Engine::drawBackground() {
     if (!img || img->w <= 0) return;
     double ox = -camX * bgParallax;
     double oy = -camY * bgParallax;
-    double iw = img->w, ih = img->h;
+    // 背景尺寸：width/height 优先，0 表示按图片原始尺寸
+    double iw = bgW > 0 ? bgW : img->w;
+    double ih = bgH > 0 ? bgH : img->h;
     if (bgMode == "stretch") {
         fbDrawImageSub(fb, *img, 0, 0, img->w, img->h, 0, 0, winW, winH, 1, false);
         return;
@@ -716,6 +732,8 @@ static bool nodeFixedOnScreen(Node* n, Engine* e) {
 
 void Engine::drawNode(Node* n, double shx, double shy) {
     if (!n || !n->alive) return;
+    // 碰撞容器和碰撞箱本身不参与画面绘制：箱子由 debugShapes 单独画线框
+    if (n->type == "collision" || n->type == "shape" || n->type == "anim") return;
     if (!nodeVisibleInTree(n)) return;
     double gx, gy, ga, gsx, gsy;
     nodeWorldTransform(n, gx, gy, ga, gsx, gsy);
@@ -735,6 +753,41 @@ void Engine::drawNode(Node* n, double shx, double shy) {
             halDrawText(fb, px - tw / 2, py, n->text, n->textSize * (std::fabs(syy) > 0 ? std::fabs(syy) : 1),
                         n->textColor, al, false);
         }
+    } else if (n->type == "tilemap") {
+        // 瓦片地图：按图集切块逐格贴。节点 x/y 是整张图中心，地图左上角在 (-w/2, -h/2)。
+        if (n->tileSet >= 0 && n->tileSet < (int)images.size() && images[n->tileSet] &&
+            n->tileCols > 0 && n->tileRows > 0 && n->tileW > 0 && n->tileH > 0) {
+            Image* sheet = images[n->tileSet];
+            int sc = n->sheetCols > 0 ? n->sheetCols : 1;
+            double halfW = n->tileCols * n->tileW / 2.0;
+            double halfH = n->tileRows * n->tileH / 2.0;
+            double tw = n->tileW * sxx, th = n->tileH * syy;
+            for (int r = 0; r < n->tileRows; r++) {
+                for (int c = 0; c < n->tileCols; c++) {
+                    size_t k = (size_t)r * n->tileCols + c;
+                    if (k >= n->tiles.size()) continue;
+                    int idx = n->tiles[k];
+                    if (idx <= 0) continue;
+                    int si = idx - 1;
+                    int sx0 = (si % sc) * (int)n->tileW;
+                    int sy0 = (si / sc) * (int)n->tileH;
+                    if (sx0 + n->tileW > sheet->w || sy0 + n->tileH > sheet->h) continue;
+                    double dx = px - halfW * sxx + c * tw;
+                    double dy = py - halfH * syy + r * th;
+                    fbDrawImageSub(fb, *sheet, sx0, sy0, (int)n->tileW, (int)n->tileH,
+                                   dx, dy, tw, th, al, false);
+                }
+            }
+        }
+    } else if (!n->animImages.empty() && n->animFrame >= 0 && n->animFrame < (int)n->animImages.size() &&
+               n->animImages[n->animFrame] >= 0 && n->animImages[n->animFrame] < (int)images.size() &&
+               images[n->animImages[n->animFrame]]) {
+        Image* im = images[n->animImages[n->animFrame]];
+        double dw = im->w * sxx, dh = im->h * syy;
+        if (n->w <= 0) n->w = im->w;
+        if (n->h <= 0) n->h = im->h;
+        fbDrawImage(fb, *im, px - dw / 2, py - dh / 2, sxx, syy, ga, al,
+                    n->flipSign != 0, false, 0, 0, 0, 0);
     } else if (n->img >= 0 && n->img < (int)images.size() && images[n->img]) {
         Image* im = images[n->img];
         int cols = n->animCols > 0 ? (int)n->animCols : 1;
@@ -1100,6 +1153,281 @@ int Engine::unitIndexOfNode(int nodeId) const {
     return -1;
 }
 
+// ---------------------------------------------------------------- 碰撞节点
+// 「碰撞节点化」：type=="collision" 是个纯容器，它自己不改物理；
+// 它下面的 type=="shape" 子节点才是真正的碰撞箱，挂到最近的祖先实体上。
+// 好处是每个箱子在节点树里有名字、能单独选中拖动，命中时能精确说撞到哪一部分。
+int Engine::shapeBodyOwner(int shapeNodeId) {
+    Node* n = getNode(shapeNodeId);
+    if (!n) return 0;
+    int guard = 0;
+    Node* p = getNode(n->parent);
+    while (p && guard++ < 512) {
+        if (p->type != "collision" && p->type != "shape") return p->id;
+        if (p->id == 0) return 0;
+        p = getNode(p->parent);
+    }
+    return 0;
+}
+
+// 把一个节点相对另一个节点的位置换算成「父空间坐标」（和 reparent 用的是同一套反算）
+static void localInOwner(Engine& e, Node* n, Node* owner, double& lx, double& ly, double& la) {
+    lx = n->x; ly = n->y; la = n->angle;
+    if (!owner) return;
+    double gx, gy, ga, gsx, gsy;
+    e.nodeWorldTransform(n, gx, gy, ga, gsx, gsy);
+    double px, py, pa, psx, psy;
+    e.nodeWorldTransform(owner, px, py, pa, psx, psy);
+    double rad = -pa * GGS_PI / 180.0;
+    double dx = gx - px, dy = gy - py;
+    lx = (dx * std::cos(rad) - dy * std::sin(rad)) / (std::fabs(psx) > 1e-6 ? psx : 1);
+    ly = (dx * std::sin(rad) + dy * std::cos(rad)) / (std::fabs(psy) > 1e-6 ? psy : 1);
+    la = ga - pa;
+}
+
+void Engine::resolveShapeNodes() {
+    for (size_t i = 0; i < nodes.size(); i++) {
+        Node* n = nodes[i];
+        if (!n->alive || n->type != "shape" || n->shapeId) continue;
+        int owner = shapeBodyOwner(n->id);
+        if (owner <= 0) continue;                       // 没挂到实体下面，先不管
+        ShapeKind k = (n->shapeKind == "circle") ? SHAPE_CIRCLE : SHAPE_RECT;
+        Shape* sp = addShape(owner, k);
+        if (!sp) continue;
+        sp->shapeNode = n->id;
+        sp->name = n->name.empty() ? "shape" : n->name;
+        n->shapeId = sp->id;
+    }
+    syncShapeNodes();
+}
+
+void Engine::syncShapeNodes() {
+    for (size_t i = 0; i < nodes.size(); i++) {
+        Node* n = nodes[i];
+        if (!n->alive || n->type != "shape") continue;
+        if (!n->shapeId) continue;
+        Shape* sp = getShape(n->shapeId);
+        Node* owner = sp ? getNode(sp->node) : 0;
+        if (!sp || !owner) { n->shapeId = 0; continue; }
+        double lx, ly, la;
+        localInOwner(*this, n, owner, lx, ly, la);
+        sp->ox = lx;
+        sp->oy = ly;
+        sp->angle = la;
+        sp->kind = (n->shapeKind == "circle") ? SHAPE_CIRCLE : SHAPE_RECT;
+        if (sp->kind == SHAPE_CIRCLE) {
+            double d = n->w > 0 ? n->w : (n->h > 0 ? n->h : 32);
+            sp->r = d / 2;
+            sp->w = d; sp->h = d;
+        } else {
+            sp->w = n->w > 0 ? n->w : 32;
+            sp->h = n->h > 0 ? n->h : 32;
+        }
+        // area 类型的父节点：所有箱子一律只做触发
+        bool parentIsArea = (owner->type == "area");
+        sp->trigger = n->trigger || parentIsArea;
+        sp->solid = parentIsArea ? false : (n->solid && !sp->trigger);
+        sp->enabled = n->shapeOn;
+        sp->layer = n->layer;
+        sp->mask = n->mask;
+        sp->name = n->name.empty() ? "shape" : n->name;
+    }
+    physDirty = true;
+}
+
+
+// ---------------------------------------------------------------- 动画节点
+// type=="anim" 挂在某个节点下面，负责驱动那个节点的帧动画。
+// 配置搬过去之后，父节点就像自己带了动画一样，脚本里 playAnim(角色, "run_up") 直接可用。
+int Engine::playAnimOn(int nodeId, const std::string& name, bool restart) {
+    Node* n = getNode(nodeId);
+    if (!n) return -1;
+    for (size_t i = 0; i < n->anims.size(); i++) {
+        if (n->anims[i].name != name) continue;
+        if ((int)i == n->animCur && !restart) return (int)i;
+        n->animCur = (int)i;
+        n->animPlaying = true;
+        n->animTime = 0;
+        n->animFrame = n->anims[i].from;
+        n->animFPS = n->anims[i].fps;
+        n->animLoop = n->anims[i].loop;
+        return (int)i;
+    }
+    // 没有这个组：名字当成单帧动画处理（方便临时切一张图）
+    return -1;
+}
+
+std::string Engine::animNameOf(int nodeId) const {
+    Node* n = const_cast<Engine*>(this)->getNode(nodeId);
+    if (!n || n->animCur < 0 || n->animCur >= (int)n->anims.size()) return "";
+    return n->anims[n->animCur].name;
+}
+
+void Engine::resolveAnimNodes() {
+    for (size_t i = 0; i < nodes.size(); i++) {
+        Node* a = nodes[i];
+        if (!a->alive || a->type != "anim") continue;
+        Node* owner = getNode(a->parent);
+        if (!owner || owner->id == 0) continue;
+        a->animOwner = owner->id;
+        // 图像与帧网格
+        if (a->img >= 0) owner->img = a->img;
+        if (a->animCols > 0) owner->animCols = a->animCols;
+        if (a->animRows > 0) owner->animRows = a->animRows;
+        // 「一串图片」模式
+        if (!a->animImages.empty()) {
+            owner->animImages = a->animImages;
+            owner->img = a->animImages[0];
+            owner->animCols = 1;
+            owner->animRows = 1;
+        }
+        // 动画组
+        if (!a->anims.empty()) {
+            owner->anims = a->anims;
+            int start = 0;
+            for (size_t k = 0; k < owner->anims.size(); k++) {
+                if (owner->anims[k].name == a->animAuto) { start = (int)k; break; }
+            }
+            owner->animCur = start;
+            owner->animPlaying = true;
+            owner->animTime = 0;
+            owner->animFrame = owner->anims[start].from;
+            owner->animFPS = owner->anims[start].fps;
+            owner->animLoop = owner->anims[start].loop;
+        }
+        if (!a->animAuto.empty()) owner->animAuto = a->animAuto;
+    }
+}
+
+// 每帧：帧区间推进 + autoAnim 按速度方向自动选组
+void Engine::syncAnimNodes() {
+    for (size_t i = 0; i < nodes.size(); i++) {
+        Node* a = nodes[i];
+        if (!a->alive || a->type != "anim") continue;
+        Node* o = getNode(a->animOwner);
+        if (!o) { a->animOwner = 0; continue; }
+        // anim 节点上改了配置，实时同步到父节点（编辑器里拖就能看到效果）
+        if (!a->anims.empty() && a->anims.size() != o->anims.size()) o->anims = a->anims;
+        if (a->img >= 0 && o->img != a->img && a->animImages.empty()) o->img = a->img;
+    }
+
+    for (size_t i = 1; i < nodes.size(); i++) {
+        Node* n = nodes[i];
+        if (!n->alive || n->anims.empty()) continue;
+        // 自动按移动方向选动画：run_right / run_left / run_up / run_down / run_idle
+        if (!n->animAuto.empty()) {
+            std::string p = n->animAuto;
+            std::string want;
+            double ax = std::fabs(n->vx), ay = std::fabs(n->vy);
+            if (ax < 1 && ay < 1) want = p + "_idle";
+            else if (ax >= ay) want = p + (n->vx > 0 ? "_right" : "_left");
+            else want = p + (n->vy > 0 ? "_down" : "_up");
+            bool ok = false;
+            for (size_t k = 0; k < n->anims.size(); k++) if (n->anims[k].name == want) { ok = true; break; }
+            if (ok && animNameOf(n->id) != want) playAnimOn(n->id, want, true);
+        }
+        if (!n->animPlaying) continue;
+        if (n->animCur < 0 || n->animCur >= (int)n->anims.size()) continue;
+        AnimClip& c = n->anims[n->animCur];
+        int count = c.to - c.from + 1;
+        if (count <= 0) continue;
+        n->animFPS = c.fps;
+        n->animLoop = c.loop;
+        n->animTime += dt;
+        int f = c.from + (int)(n->animTime * (c.fps > 0 ? c.fps : 8));
+        if (c.loop) {
+            f = c.from + ((f - c.from) % count + count) % count;
+        } else {
+            if (f > c.to) { f = c.to; n->animPlaying = false; }
+        }
+        n->animFrame = f;
+    }
+}
+
+
+// ---------------------------------------------------------------- 瓦片地图
+// 数据是行优先的一维数组，0 表示空。渲染按图集切块贴；碰撞按「实心图块」生成，
+// 同一行相邻的实心块会合并成一个长方体，避免一张地图几百个碰撞箱。
+int Engine::tileIndexOf(int mapNodeId, int col, int row) const {
+    Node* n = const_cast<Engine*>(this)->getNode(mapNodeId);
+    if (!n || n->tileCols <= 0 || n->tileRows <= 0) return 0;
+    if (col < 0 || row < 0 || col >= n->tileCols || row >= n->tileRows) return 0;
+    size_t k = (size_t)row * n->tileCols + col;
+    if (k >= n->tiles.size()) return 0;
+    return n->tiles[k];
+}
+
+void Engine::rebuildTileShapes(int mapNodeId) {
+    Node* n = getNode(mapNodeId);
+    if (!n || n->type != "tilemap") return;
+    // 先摘掉上一次生成的箱子（只删自己生成的，别动用户手加的）
+    for (size_t i = n->shapes.size(); i > 0; i--) {
+        int sid = n->shapes[i - 1];
+        Shape* sp = getShape(sid);
+        if (sp && sp->shapeNode == -1) {          // -1 = 瓦片自动生成的标记
+            removeShape(sid);
+        }
+    }
+    if (n->solidTiles.empty() || n->tileCols <= 0 || n->tileRows <= 0) return;
+
+    double halfW = n->tileCols * n->tileW / 2.0;
+    double halfH = n->tileRows * n->tileH / 2.0;
+    for (int r = 0; r < n->tileRows; r++) {
+        int c = 0;
+        while (c < n->tileCols) {
+            int idx = tileIndexOf(mapNodeId, c, r);
+            bool solid = false;
+            for (size_t k = 0; k < n->solidTiles.size(); k++)
+                if (n->solidTiles[k] == idx && idx > 0) { solid = true; break; }
+            if (!solid) { c++; continue; }
+            int start = c;
+            while (c + 1 < n->tileCols) {
+                int nx = tileIndexOf(mapNodeId, c + 1, r);
+                bool ns = false;
+                for (size_t k = 0; k < n->solidTiles.size(); k++)
+                    if (n->solidTiles[k] == nx && nx > 0) { ns = true; break; }
+                if (!ns) break;
+                c++;
+            }
+            int len = c - start + 1;
+            Shape* sp = addShape(n->id, SHAPE_RECT);
+            if (sp) {
+                sp->name = "tile_" + std::to_string(r) + "_" + std::to_string(start);
+                sp->shapeNode = -1;                // 标记：瓦片自动生成
+                sp->w = len * n->tileW;
+                sp->h = n->tileH;
+                sp->ox = -halfW + (start * n->tileW) + sp->w / 2;
+                sp->oy = -halfH + (r * n->tileH) + sp->h / 2;
+                sp->solid = true;
+                sp->trigger = false;
+                sp->layer = 1;
+                sp->mask = 0x7FFFFFFF;
+            }
+            c++;
+        }
+    }
+    physDirty = true;
+}
+
+void Engine::resolveTilemapNodes() {
+    for (size_t i = 0; i < nodes.size(); i++) {
+        Node* n = nodes[i];
+        if (!n->alive || n->type != "tilemap") continue;
+        if (n->tileSet >= 0 && n->tileSet < (int)images.size() && images[n->tileSet]) {
+            Image* im = images[n->tileSet];
+            if (n->tileW > 0) n->sheetCols = im->w / (int)n->tileW;
+            if (n->sheetCols < 1) n->sheetCols = 1;
+        }
+        if (n->tileCols > 0 && n->tileRows > 0) {
+            n->w = n->tileCols * n->tileW;
+            n->h = n->tileRows * n->tileH;
+            size_t want = (size_t)n->tileCols * n->tileRows;
+            if (n->tiles.size() < want) n->tiles.resize(want, 0);
+        }
+        rebuildTileShapes(n->id);
+    }
+}
+
 ScriptUnit* Engine::unitOfNode(int nodeId) {
     int i = unitIndexOfNode(nodeId);
     return i < 0 ? 0 : units[i];
@@ -1409,6 +1737,8 @@ void Engine::frame() {
     processInputEvents();
     updateTimers();
     updateNodes();
+    syncShapeNodes();          // shape 节点动了，碰撞箱跟着动
+    syncAnimNodes();           // anim 节点推进父节点帧动画
     updatePhysics();
     updateTweens();
     updateParticles();
@@ -1525,6 +1855,77 @@ static bool buildNodesFromJson(Engine& e, const JVal& arr, int parent, std::stri
         n->gravityScale = o.num("gravityScale", 1);
         n->fixedScreen = o.boolean("fixedScreen", false);
         n->script = o.str("script");
+        // ---- 瓦片地图（type=="tilemap"）----
+        if (type == "tilemap") {
+            std::string ts = o.str("tileset");
+            if (!ts.empty()) {
+                n->tileSet = e.loadImageCached(ts);
+                if (n->tileSet < 0) { err = "找不到图集：" + ts; return false; }
+            }
+            n->tileW = o.num("tileW", 32);
+            n->tileH = o.num("tileH", 32);
+            n->tileCols = (int)o.num("cols", 0);
+            n->tileRows = (int)o.num("rows", 0);
+            const JVal* st = o.get("solidTiles");
+            if (st && st->isArr()) for (int k = 0; k < st->size(); k++) n->solidTiles.push_back((int)st->at(k).n);
+            const JVal* dd = o.get("data");
+            if (dd && dd->isArr()) for (int k = 0; k < dd->size(); k++) n->tiles.push_back((int)dd->at(k).n);
+            if (n->tileCols > 0 && n->tileRows > 0) {
+                n->w = n->tileCols * n->tileW;
+                n->h = n->tileRows * n->tileH;
+            }
+        }
+        // ---- 动画节点（type=="anim"）----
+        if (type == "anim") {
+            n->animCols = o.num("cols", 1);
+            n->animRows = o.num("rows", 1);
+            n->animFPS = o.num("fps", 8);
+            n->animAuto = o.str("auto");
+            const JVal* fr = o.get("frames");
+            if (fr && fr->isArr()) n->animCount = fr->size();
+            const JVal* list = o.get("images");      // 一串图片模式
+            if (list && list->isArr()) {
+                for (int k = 0; k < list->size(); k++) {
+                    if (list->at(k).t != JVal::STR) continue;
+                    int id = e.loadImageCached(list->at(k).s);
+                    if (id >= 0) n->animImages.push_back(id);
+                }
+                if (!n->animImages.empty()) { n->img = n->animImages[0]; n->animCount = (int)n->animImages.size(); }
+            }
+            const JVal* an = o.get("anims");
+            if (an && an->isArr()) {
+                for (int k = 0; k < an->size(); k++) {
+                    const JVal& c = an->at(k);
+                    if (!c.isObj()) continue;
+                    AnimClip cp;
+                    cp.name = c.str("name", "idle");
+                    cp.from = (int)c.num("from", 0);
+                    cp.to = (int)c.num("to", cp.from);
+                    cp.fps = c.num("fps", n->animFPS);
+                    cp.loop = c.boolean("loop", true);
+                    n->anims.push_back(cp);
+                }
+                if (!n->anims.empty()) n->animCount = n->anims[n->anims.size() - 1].to + 1;
+                if (n->animAuto.empty()) n->animAuto = "";
+            }
+            if (!n->anims.empty() && n->animAuto.empty()) {
+                // 没写 auto 时，默认播第一组
+                n->animCur = 0;
+            }
+        }
+        // ---- 碰撞箱节点（type=="shape"）----
+        if (type == "shape") {
+            n->shapeKind = o.str("kind", "rect");
+            n->trigger = o.boolean("trigger", false);
+            n->solid = o.boolean("solid", true);
+            n->layer = (int)o.num("layer", 1);
+            n->mask = (int)o.num("mask", 0x7FFFFFFF);
+            n->shapeOn = o.boolean("enabled", true);
+            if (n->w <= 0) n->w = 32;
+            if (n->h <= 0) n->h = n->w;
+            const JVal* rv = o.get("r");
+            if (rv && rv->isNum() && rv->n > 0) { n->w = rv->n * 2; n->h = n->w; }
+        }
         const JVal* sc = o.get("scale");
         if (sc && sc->isNum()) { n->sx = sc->n; n->sy = sc->n; }
         const JVal* wv = o.get("w");
@@ -1640,6 +2041,9 @@ bool Engine::instantiateSceneJson(const std::string& text, int parent, std::stri
     const JVal* arr = root.get("nodes");
     if (!arr) { err = "场景文件里没有 nodes"; return false; }
     if (!buildNodesFromJson(*this, *arr, parent, err, 0, true)) return false;
+    resolveShapeNodes();
+    resolveAnimNodes();
+    resolveTilemapNodes();
     if (outRoot) *outRoot = parent;
     return true;
 }
@@ -1649,7 +2053,11 @@ bool Engine::buildNodesFromProject(const std::string& jsonText, const char* key,
     if (!jsonParse(jsonText, root, err)) return false;
     const JVal* arr = root.get(key);
     if (!arr || !arr->isArr()) return true;   // 没有这个键就当没节点
-    return buildNodesFromJson(*this, *arr, parent, err, 0, false);
+    if (!buildNodesFromJson(*this, *arr, parent, err, 0, false)) return false;
+    resolveShapeNodes();
+    resolveAnimNodes();
+    resolveTilemapNodes();
+    return true;
 }
 
 bool Engine::loadScene(const std::string& name, std::string& err) {

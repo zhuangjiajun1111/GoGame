@@ -1,0 +1,116 @@
+{
+  "name": "game307",
+  "engine": "1.0.0",
+  "window": {
+    "width": 960,
+    "height": 600,
+    "title": "game307",
+    "fps": 60
+  },
+  "background": {
+    "image": "",
+    "mode": "repeat"
+  },
+  "splash": {
+    "text": "",
+    "duration": 0,
+    "fade": 0.3
+  },
+  "encrypt": true,
+  "files": [
+    {
+      "path": "main.ggs",
+      "actor": "bg",
+      "bc": ""
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n57",
+      "name": "bg",
+      "type": "node",
+      "x": 482,
+      "y": 300,
+      "angle": 0,
+      "z": 0,
+      "alpha": 1,
+      "scale": 1,
+      "visible": true,
+      "fixedScreen": false,
+      "image": "bg.png",
+      "script": "main.ggs",
+      "tag": "",
+      "w": 0,
+      "h": 0,
+      "body": "",
+      "mass": 1,
+      "restitution": 0,
+      "friction": 0.2,
+      "gravityScale": 1,
+      "solid": false,
+      "speed": 0,
+      "text": "",
+      "textSize": 16,
+      "textColor": "",
+      "shapes": [],
+      "children": [
+        {
+          "id": "n58",
+          "name": "bg2",
+          "type": "tilemap",
+          "x": 92,
+          "y": 51,
+          "angle": 0,
+          "z": 0,
+          "alpha": 1,
+          "scale": 1,
+          "visible": true,
+          "fixedScreen": false,
+          "image": "bg.png",
+          "script": "",
+          "tag": "",
+          "w": 0,
+          "h": 0,
+          "body": "",
+          "mass": 1,
+          "restitution": 0,
+          "friction": 0.2,
+          "gravityScale": 1,
+          "solid": false,
+          "speed": 0,
+          "text": "",
+          "textSize": 16,
+          "textColor": "",
+          "shapes": [],
+          "children": [],
+          "scene": "",
+          "tileset": "bg.png",
+          "tileW": 16,
+          "tileH": 16,
+          "cols": 4,
+          "rows": 4,
+          "data": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ]
+        }
+      ],
+      "scene": ""
+    }
+  ],
+  "startScene": ""
+}

@@ -88,6 +88,13 @@ b { font-weight: 600; }
 .dd-item { padding: 7px 10px; border-radius: 5px; cursor: pointer; color: var(--text); }
 .dd-item span { display: block; color: var(--text-mute); font-size: 11px; }
 .dd-item:hover { background: #2c3446; }
+.dd-check {
+  display: flex; gap: 8px; align-items: flex-start; padding: 7px 10px;
+  border-bottom: 1px solid var(--line); margin-bottom: 4px;
+  font-size: 12px; color: var(--text); cursor: pointer;
+}
+.dd-check input { margin: 2px 0 0; accent-color: #4a8cff; }
+.dd-check .sub { display: block; color: var(--text-mute); font-size: 11px; }
 
 /* ---------------- 主区域 ---------------- */
 #main { flex: 1; display: flex; min-height: 0; }
@@ -422,6 +429,10 @@ b { font-weight: 600; }
 .field .two { display: flex; gap: 6px; flex: 1; }
 .field .two input { width: 50%; }
 .insp-sub { margin: 14px 0 4px; font-size: 10px; letter-spacing: .08em; color: var(--text-mute); }
+.insp-hint { color: var(--text-mute); font-size: 11px; line-height: 1.6; padding: 2px 0 8px; }
+.insp-hint code { color: #9ecbff; }
+.field .chk { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 12px; }
+.field .chk input { accent-color: #4a8cff; }
 .insp-actions { display: flex; gap: 6px; margin-top: 14px; }
 .insp-actions .mini { flex: 1; text-align: center; padding: 5px; }
 .danger { color: var(--err) !important; border-color: #7a3a3a !important; }
@@ -509,3 +520,57 @@ b { font-weight: 600; }
 .blocklyFlyoutBackground { fill: #1b1e24 !important; fill-opacity: 1 !important; }
 .blocklyToolboxDiv { background: #1b1e24 !important; border-right: 1px solid var(--line) !important; }
 .blocklyTreeLabel { color: var(--text-dim) !important; font-size: 12px !important; }
+
+/* ---------------- 动画组 / 瓦片调色板 ---------------- */
+.clip-list { display: flex; flex-direction: column; gap: 4px; }
+.clip-card {
+  display: flex; align-items: center; gap: 4px;
+  background: var(--panel-3, #232833); border: 1px solid var(--line);
+  border-radius: 5px; padding: 4px;
+}
+.clip-card input[type=text] { width: 84px; flex: 1; }
+.clip-card input[type=number] { width: 46px; }
+.clip-card .chk { font-size: 11px; }
+.clip-card.sel { border-color: var(--accent, #4a9eff); box-shadow: 0 0 0 1px var(--accent, #4a9eff) inset; }
+
+/* 帧预览条：点一帧设起始帧，Shift+点设结束帧 */
+.frame-strip {
+  display: flex; flex-wrap: wrap; gap: 3px; padding: 4px;
+  background: var(--panel-3, #1b1f27); border: 1px solid var(--line); border-radius: 5px;
+  max-height: 200px; overflow: auto;
+}
+.frame-cell {
+  position: relative; display: flex; flex-direction: column; align-items: center;
+  gap: 1px; padding: 2px; border-radius: 3px; cursor: pointer;
+  border: 1px solid transparent; background: rgba(0, 0, 0, .25);
+}
+.frame-cell:hover { border-color: var(--text-mute); }
+.frame-cell.on { border-color: var(--accent, #4a9eff); background: rgba(74, 158, 255, .18); }
+.frame-cell.head { border-color: #f5c451; }
+.frame-cell i { display: block; background-repeat: no-repeat; image-rendering: pixelated; }
+.frame-cell span { font-size: 9px; color: var(--text-mute); line-height: 1; }
+.tile-pal {
+  display: flex; flex-wrap: wrap; gap: 3px; padding: 4px;
+  background: var(--panel-3, #1b1f27); border: 1px solid var(--line); border-radius: 5px;
+  max-height: 240px; overflow: auto;
+}
+.tile-cell {
+  width: 28px; height: 28px; border-radius: 3px; cursor: pointer;
+  border: 1px solid rgba(120,140,180,.25);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10px; color: var(--text-mute);
+  background-color: rgba(255,255,255,.03);
+  background-repeat: no-repeat;
+}
+.tile-cell.on { border-color: #4fd1a5; box-shadow: 0 0 0 2px rgba(79,209,165,.35); }
+.mini.on { background: #2f6b56; border-color: #4fd1a5; color: #bff0dd; }
+
+/* 自动拼接的 16 格映射表 */
+.terr-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin-bottom: 6px; }
+.terr-cell {
+  display: flex; flex-direction: column; gap: 2px; align-items: center;
+  background: var(--panel-3, #1b1f27); border: 1px solid var(--line);
+  border-radius: 4px; padding: 3px 2px;
+}
+.terr-cell span { font-size: 9px; color: var(--text-mute); }
+.terr-cell input { width: 100%; text-align: center; padding: 1px 2px; font-size: 11px; }

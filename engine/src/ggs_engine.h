@@ -26,6 +26,15 @@ enum NodeType {
     NT_CAMERA       // 摄像机
 };
 
+// 一组命名动画（idle / run_up / run_right …）
+struct AnimClip {
+    std::string name;
+    int from, to;        // 帧区间（含两端）
+    double fps;
+    bool loop;
+    AnimClip() : from(0), to(0), fps(8), loop(true) {}
+};
+
 struct Node {
     int id;
     bool alive;
@@ -75,6 +84,27 @@ struct Node {
 
     // ---- 关系 ----
     std::vector<int> shapes; // 挂在这个节点上的碰撞箱 id
+    int shapeId;             // type=="shape" 时：它驱动的那个碰撞箱 id（0 = 还没建）
+    // ---- 碰撞箱节点（type=="shape" 专用）----
+    std::string shapeKind;   // "rect" / "circle"
+    bool trigger;            // 只报事件、不推挤
+    int layer, mask;         // 层掩码
+    bool shapeOn;            // 参与检测（关掉就完全忽略）
+    // ---- 动画节点（type=="anim" 驱动父节点）----
+    std::vector<AnimClip> anims;     // 命名动画组
+    int animCur;                     // 当前播的组下标（-1 = 没有）
+    bool animPlaying;
+    std::vector<int> animImages;     // 「一串图片」模式：每帧一张，非空时优先于 img
+    std::string animAuto;            // autoAnim 的前缀（"run"），空 = 不自动
+    int animOwner;                   // 这个 anim 节点驱动的父节点 id（0 = 无）
+    // ---- 瓦片地图（type=="tilemap"）----
+    int tileSet;                     // 图集图片 id
+    double tileW, tileH;             // 单块像素尺寸
+    int tileCols, tileRows;          // 地图几列几行
+    int sheetCols;                   // 图集一行能切几块
+    std::vector<int> tiles;          // 行优先；0 = 空，>0 = 图块序号（1 起）
+    std::vector<int> solidTiles;     // 哪些图块序号算实体（会生成静态碰撞箱）
+    int tileShapeBase;               // 本节点第一个瓦片碰撞箱的 id（重建时用）
     int unit;                // 创建它的脚本单元（回调回到这里）
     std::string script;      // 绑定的脚本文件
     bool fromScene;          // 由场景文件实例化（切换场景时会被清掉）
@@ -290,6 +320,7 @@ struct Engine {
     std::string bgMode;
     double bgParallax;
     double bgScrollX, bgScrollY;
+    double bgW, bgH;               // 背景绘制尺寸；0 = 用图片原始尺寸
 
     // 音频
     bool audioOn;
@@ -341,6 +372,19 @@ struct Engine {
     // 这个节点由哪个脚本单元控制（找不到返回 -1）。一个脚本可挂多个节点，
     // 所以按节点 id 反查，而不是按脚本文件名。
     int unitIndexOfNode(int nodeId) const;
+    // 碰撞节点化：把 type=="shape" 的节点变成挂到祖先上的真实碰撞箱
+    void resolveShapeNodes();
+    void syncShapeNodes();
+    // 动画节点：把 type=="anim" 的子节点配置搬到父节点上
+    void resolveAnimNodes();
+    void syncAnimNodes();
+    int playAnimOn(int nodeId, const std::string& name, bool restart);
+    // 瓦片地图
+    void resolveTilemapNodes();
+    void rebuildTileShapes(int mapNodeId);
+    int tileIndexOf(int mapNodeId, int col, int row) const;
+    std::string animNameOf(int nodeId) const;
+    int shapeBodyOwner(int shapeNodeId);
     ScriptUnit* unitOfNode(int nodeId);
 
     void initVMs();

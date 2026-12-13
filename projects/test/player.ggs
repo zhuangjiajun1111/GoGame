@@ -1,8 +1,8 @@
-// player.ggs
+// player.ggs（可选：把这个文件绑到 player 节点上，就是「脚本控制自己的角色」写法）
 setup() {
-    player = actor("")
+    me.image = "hero.png";
 }
 
 loop() {
-    autobackgroundmove(player,)
+    automove(me, 300);
 }

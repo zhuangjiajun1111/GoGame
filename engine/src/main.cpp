@@ -242,10 +242,12 @@ struct ProjCfg {
     bool hasBgColor;
     int bgR, bgG, bgB;
     std::string bgImage, bgMode;
+    double bgW, bgH;          // 背景绘制尺寸，0 = 用图片原始尺寸
     bool splashOn;
     std::string splashImage, splashText;
     double splashDur, splashFade;
     bool encrypt;
+    bool consoleShow;         // 导出成 exe 时是否保留黑色控制台窗口
     struct F {
         std::string path, bc, actor;
         std::vector<std::string> actors;   // 一个脚本挂多个节点（每个节点一份独立实例）
@@ -263,7 +265,7 @@ struct ProjCfg {
     };
     std::vector<A> actors;
     ProjCfg() : winW(800), winH(600), fps(60), hasBgColor(false), bgR(24), bgG(28), bgB(40),
-                bgMode("repeat"), splashOn(false), splashDur(1.2), splashFade(0.35), encrypt(true),
+                bgMode("repeat"), bgW(0), bgH(0), splashOn(false), splashDur(1.2), splashFade(0.35), encrypt(true), consoleShow(true),
                 hasNodes(false) {}
 };
 
@@ -306,6 +308,8 @@ static bool loadProjectCfg(const std::string& dir, ProjCfg& cfg, std::string& er
     if (bg) {
         cfg.bgImage = bg->str("image");
         cfg.bgMode = bg->str("mode", "repeat");
+        cfg.bgW = bg->num("width", 0);
+        cfg.bgH = bg->num("height", 0);
         const JVal* c = bg->get("color");
         if (c && c->isArr() && c->size() >= 3) {
             cfg.hasBgColor = true;
@@ -321,6 +325,7 @@ static bool loadProjectCfg(const std::string& dir, ProjCfg& cfg, std::string& er
         cfg.splashFade = sp->num("fade", 0.35);
     }
     cfg.encrypt = root.boolean("encrypt", true);
+    cfg.consoleShow = root.boolean("console", true);
     cfg.startScene = root.str("startScene");
     const JVal* nd = root.get("nodes");
     cfg.hasNodes = (nd && nd->isArr());
@@ -479,6 +484,8 @@ static void applyProjectSettings(Engine& e, const ProjCfg& cfg) {
         if (idx >= 0) {
             e.bgImage = idx;
             e.bgMode = cfg.bgMode;
+            e.bgW = cfg.bgW;
+            e.bgH = cfg.bgH;
         }
     }
     // 新结构：完整的节点树（节点可以有子节点、多碰撞箱）
@@ -517,6 +524,29 @@ static void applyProjectSettings(Engine& e, const ProjCfg& cfg) {
     if (!cfg.startScene.empty()) e.pendingSceneName = cfg.startScene;
 }
 
+// ---------------------------------------------------------------- 运行
+// 导出成 GUI 程序（无控制台）时，玩家看不到 printf 的输出，
+// 所以运行期错误要补一个弹窗，不然就是「双击没反应」。
+static std::wstring mbWide(const std::string& s) {
+    if (s.empty()) return std::wstring();
+    int len = (int)s.size();
+    int need = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.c_str(), len, 0, 0);
+    UINT cp = CP_UTF8;
+    if (need <= 0) { cp = CP_ACP; need = MultiByteToWideChar(CP_ACP, 0, s.c_str(), len, 0, 0); }
+    if (need <= 0) return std::wstring();
+    std::wstring w((size_t)need, L'\0');
+    MultiByteToWideChar(cp, 0, s.c_str(), len, &w[0], need);
+    return w;
+}
+static void reportError(const std::string& msg) {
+    printf("运行错误：%s\n", msg.c_str());
+    fflush(stdout);
+    if (!GetConsoleWindow()) {
+        std::wstring w = mbWide(msg);
+        MessageBoxW(0, w.c_str(), L"GoGame 运行错误", MB_OK | MB_ICONERROR);
+    }
+}
+
 static int runProject(const ProjCfg& cfg, int frames, bool headless) {
     Engine engine;
     std::string err;
@@ -534,8 +564,7 @@ static int runProject(const ProjCfg& cfg, int frames, bool headless) {
 
     engine.start();
     if (!engine.scriptError.empty()) {
-        printf("运行错误：%s\n", engine.scriptError.c_str());
-        fflush(stdout);
+        reportError(engine.scriptError);
         engine.shutdown();
         return 1;
     }
@@ -544,8 +573,7 @@ static int runProject(const ProjCfg& cfg, int frames, bool headless) {
             if (!halPump()) break;
             engine.frame();
             if (!engine.scriptError.empty()) {
-                printf("运行错误：%s\n", engine.scriptError.c_str());
-                fflush(stdout);
+                reportError(engine.scriptError);
                 engine.shutdown();
                 halShutdown();
                 return 1;
@@ -563,8 +591,7 @@ static int runProject(const ProjCfg& cfg, int frames, bool headless) {
         engine.frame();
         halPresent(engine.fb);
         if (!engine.scriptError.empty()) {
-            printf("运行错误：%s\n", engine.scriptError.c_str());
-            fflush(stdout);
+            reportError(engine.scriptError);
         }
         double remain = engine.minFrameTime - (halNow() - engine.now);
         if (remain > 0 && remain < 0.25) halSleepMs((int)(remain * 1000));
@@ -626,8 +653,7 @@ static int runSingle(const std::string& scriptPath, int frames, bool headless) {
     engineSetGlobal(&engine);
     engine.start();
     if (!engine.scriptError.empty()) {
-        printf("运行错误：%s\n", engine.scriptError.c_str());
-        fflush(stdout);
+        reportError(engine.scriptError);
         engine.shutdown();
         return 1;
     }
@@ -636,8 +662,7 @@ static int runSingle(const std::string& scriptPath, int frames, bool headless) {
             if (!halPump()) break;
             engine.frame();
             if (!engine.scriptError.empty()) {
-                printf("运行错误：%s\n", engine.scriptError.c_str());
-                fflush(stdout);
+                reportError(engine.scriptError);
                 engine.shutdown();
                 halShutdown();
                 return 1;
@@ -741,8 +766,12 @@ static std::string manifestJson(const ProjCfg& cfg, const std::vector<std::strin
              cfg.winW, cfg.winH, jsonEscape(cfg.title).c_str(), cfg.fps);
     s += buf;
     if (!cfg.bgImage.empty()) {
-        snprintf(buf, sizeof(buf), "  \"background\": { \"image\": \"%s\", \"mode\": \"%s\" },\n",
-                 jsonEscape(cfg.bgImage).c_str(), jsonEscape(cfg.bgMode).c_str());
+        if (cfg.bgW > 0 || cfg.bgH > 0)
+            snprintf(buf, sizeof(buf), "  \"background\": { \"image\": \"%s\", \"mode\": \"%s\", \"width\": %.0f, \"height\": %.0f },\n",
+                     jsonEscape(cfg.bgImage).c_str(), jsonEscape(cfg.bgMode).c_str(), cfg.bgW, cfg.bgH);
+        else
+            snprintf(buf, sizeof(buf), "  \"background\": { \"image\": \"%s\", \"mode\": \"%s\" },\n",
+                     jsonEscape(cfg.bgImage).c_str(), jsonEscape(cfg.bgMode).c_str());
         s += buf;
     }
     if (cfg.splashOn) {
@@ -752,7 +781,8 @@ static std::string manifestJson(const ProjCfg& cfg, const std::vector<std::strin
                  cfg.splashDur, cfg.splashFade);
         s += buf;
     }
-    s += "  \"encrypt\": true,\n";
+    s += cfg.encrypt ? "  \"encrypt\": true,\n" : "  \"encrypt\": false,\n";
+    s += cfg.consoleShow ? "  \"console\": true,\n" : "  \"console\": false,\n";
     s += "  \"files\": [\n";
     for (size_t i = 0; i < cfg.files.size(); i++) {
         const ProjCfg::F& f = cfg.files[i];
@@ -884,7 +914,29 @@ static std::string buildPackBlob(const BuildResult& br, bool encrypt) {
     return blob;
 }
 
-static int doExport(const std::string& outExe, const std::string& project, bool encrypt) {
+
+// 把 exe 的 PE 头 Subsystem 改成 GUI(2) 或 CONSOLE(3)。
+// 这样同一个 ggplayer.exe 导出的成品可以不带黑色控制台窗口。
+// PE32 / PE32+ 的 Subsystem 字段都在 OptionalHeader 偏移 +68 处（2 字节）。
+static bool patchExeSubsystem(std::string& exe, bool gui) {
+    if (exe.size() < 0x40) return false;
+    unsigned char* b = (unsigned char*)&exe[0];
+    if (b[0] != 'M' || b[1] != 'Z') return false;
+    unsigned peOff = (unsigned)b[0x3C] | ((unsigned)b[0x3D] << 8) |
+                     ((unsigned)b[0x3E] << 16) | ((unsigned)b[0x3F] << 24);
+    if (peOff + 24 + 70 > exe.size()) return false;
+    if (b[peOff] != 'P' || b[peOff + 1] != 'E' || b[peOff + 2] != 0 || b[peOff + 3] != 0) return false;
+    unsigned opt = peOff + 24;
+    unsigned short magic = (unsigned short)(b[opt] | (b[opt + 1] << 8));
+    if (magic != 0x010B && magic != 0x020B) return false;   // PE32 / PE32+
+    size_t sub = (size_t)opt + 68;
+    unsigned short want = gui ? 2u : 3u;                    // 2=WINDOWS_GUI 3=CONSOLE
+    b[sub] = (unsigned char)(want & 0xFF);
+    b[sub + 1] = (unsigned char)(want >> 8);
+    return true;
+}
+
+static int doExport(const std::string& outExe, const std::string& project, bool encrypt, bool console) {
     std::string dir = project;
     if (fileExists(dir)) {
         size_t sl = dir.find_last_of("/\\");
@@ -906,12 +958,15 @@ static int doExport(const std::string& outExe, const std::string& project, bool 
     out += pack;
     putU32(out, (unsigned)pack.size());
     out += "GGSPKG02";
+    // 只改 exe 本体那一小段的 PE 头，包内容不受影响
+    if (!console) patchExeSubsystem(out, true);
     if (!writeDiskFile(outExe, out)) {
         printf("错误：无法写入 %s\n", outExe.c_str());
         return 1;
     }
-    printf("OK 单文件 %s（%d 个文件，%.1f MB%s）\n", outExe.c_str(),
-           (int)br.entries.size(), out.size() / 1048576.0, encrypt ? "，已加密" : "");
+    printf("OK 单文件 %s（%d 个文件，%.1f MB%s，%s）\n", outExe.c_str(),
+           (int)br.entries.size(), out.size() / 1048576.0, encrypt ? "，已加密" : "",
+           console ? "带控制台" : "无控制台");
     return 0;
 }
 
@@ -928,7 +983,7 @@ static void ensureDirs(const std::string& path) {
     if (cur.size() > 1) CreateDirectoryA(cur.c_str(), 0);
 }
 
-static int doExportFolder(const std::string& outDir, const std::string& project, bool encrypt) {
+static int doExportFolder(const std::string& outDir, const std::string& project, bool encrypt, bool console) {
     BuildResult br;
     std::string err;
     if (!prepareRelease(project, br, err)) {
@@ -946,6 +1001,7 @@ static int doExportFolder(const std::string& outDir, const std::string& project,
     if (!readDiskFile(std::string(me, n), self)) { printf("错误：读不到自身\n"); return 1; }
     std::string exeName = br.cfg.name.empty() ? "game" : br.cfg.name;
     std::string exe = outDir + "/" + exeName + ".exe";
+    if (!console) patchExeSubsystem(self, true);
     if (!writeDiskFile(exe, self)) { printf("错误：无法写入 %s\n", exe.c_str()); return 1; }
     // 文件名用 ASCII：Windows 的 fopen 按 ANSI 代码页解释路径，
     // 中文文件名在不同语言系统上会变成乱码
@@ -956,8 +1012,9 @@ static int doExportFolder(const std::string& outDir, const std::string& project,
         "game.pak 是加密后的游戏数据，请不要修改或删除。\r\n"
         "两个文件放在同一目录即可运行，可以整个文件夹拷给别人。\r\n";
     writeDiskFile(outDir + "/readme.txt", readme);
-    printf("OK 文件夹 %s（%s.exe + game.pak，%d 个文件%s）\n",
-           outDir.c_str(), exeName.c_str(), (int)br.entries.size(), encrypt ? "，已加密" : "");
+    printf("OK 文件夹 %s（%s.exe + game.pak，%d 个文件%s，%s）\n",
+           outDir.c_str(), exeName.c_str(), (int)br.entries.size(), encrypt ? "，已加密" : "",
+           console ? "带控制台" : "无控制台");
     return 0;
 }
 
@@ -1077,12 +1134,14 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (mode == "--export") {
-        if (argc < 4) { printf("用法：--export out.exe 项目目录\n"); return 1; }
-        return doExport(argv[2], argv[3], true);
+        if (argc < 4) { printf("用法：--export out.exe 项目目录 [1=带控制台 0=不带]\n"); return 1; }
+        bool csl = argc >= 5 ? (atoi(argv[4]) != 0) : true;
+        return doExport(argv[2], argv[3], true, csl);
     }
     if (mode == "--export-folder") {
-        if (argc < 4) { printf("用法：--export-folder 输出目录 项目目录\n"); return 1; }
-        return doExportFolder(argv[2], argv[3], true);
+        if (argc < 4) { printf("用法：--export-folder 输出目录 项目目录 [1=带控制台 0=不带]\n"); return 1; }
+        bool csl = argc >= 5 ? (atoi(argv[4]) != 0) : true;
+        return doExportFolder(argv[2], argv[3], true, csl);
     }
     if (mode == "--shot") {
         if (argc < 5) { printf("用法：--shot out.png 帧数 项目目录\n"); return 1; }
@@ -1109,7 +1168,10 @@ int main(int argc, char** argv) {
         // 也要走 halPump：这样 GGS_TEST_KEYS 的按键回放在截图模式下同样生效，
         // 可以截到「走了一段路之后」的画面
         for (int i = 0; i < n; i++) { halPump(); engine.frame(); }
-        if (!engine.scriptError.empty()) printf("运行错误：%s\n", engine.scriptError.c_str());
+        if (!engine.scriptError.empty()) {
+            // 截图是自动化流程，不能弹窗卡住
+            printf("运行错误：%s\n", engine.scriptError.c_str());
+        }
         bool ok = ggsPngEncodeFile(argv[2], engine.fb);
         engine.shutdown();
         halShutdown();

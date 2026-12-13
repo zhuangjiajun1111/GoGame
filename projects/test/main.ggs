@@ -1,11 +1,17 @@
-// 背景滚动（角色不动，世界在动）
+// 背景滚动演示：角色原地不动，背景一直往左推（像跑酷的远景）
+let hero;
+
 setup() {
-    createWindow(960, 600, "大世界");
-    hero = actor("hero.png", 480, 300);
+    createWindow(960, 600, "背景滚动");
+    hero = node("actor", "hero");
+    hero.image = "hero.png";
+    hero.x = 480;
+    hero.y = 300;
     autobackgroundmove(hero, "bg.png", "repeat", 1.0);
     automove(hero, 300);
 }
 
 loop() {
     uiText("坐标 " + int(hero.x) + ", " + int(hero.y), 24, 20, 18, 235, 242, 255);
+    uiText("← → 走，背景跟着滚", 24, 48, 16, 180, 195, 220);
 }

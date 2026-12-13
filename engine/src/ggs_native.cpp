@@ -502,6 +502,27 @@ static Value n_setBackground(VM& vm, std::vector<Value>& a) {
     (void)vm;
     return vNull();
 }
+// 背景绘制尺寸：默认跟图片一样大。设了之后平铺/居中都用这个尺寸，
+// 可以把 64x64 的图铺成 256x256 的格子，也可以把大图缩小当远景。
+static Value n_setBackgroundSize(VM& vm, std::vector<Value>& a) {
+    EN.bgW = argN(a, 0, 0);
+    EN.bgH = argN(a, 1, 0);
+    (void)vm;
+    return vNull();
+}
+static Value n_backgroundSize(VM& vm, std::vector<Value>& a) {
+    double w = EN.bgW, h = EN.bgH;
+    if ((w <= 0 || h <= 0) && EN.bgImage >= 0 && EN.bgImage < (int)EN.images.size()) {
+        Image* im = EN.images[EN.bgImage];
+        if (im) { if (w <= 0) w = im->w; if (h <= 0) h = im->h; }
+    }
+    (void)vm; (void)a;
+    Value r = vArr();
+    GArr* g = asArr(r);
+    if (g) { g->v.push_back(vNum(w)); g->v.push_back(vNum(h)); }
+    return r;
+}
+
 static Value n_collide(VM& vm, std::vector<Value>& a) {
     Node* x = argActor(vm, a, 0);
     Node* y = argActor(vm, a, 1);
@@ -1166,6 +1187,154 @@ static Value n_callOn(VM& vm, std::vector<Value>& a) {
     return ok ? r : vNull();
 }
 
+
+// ---------------- 动画 ----------------
+static Value n_playAnim(VM& vm, std::vector<Value>& a) {
+    Node* n = argNode(vm, a, 0);
+    if (!n) return vBool(false);
+    std::string want = argS(a, 1);
+    bool restart = a.size() > 2 ? argB(a, 2) : true;
+    // 子节点里可能有 anim 节点，动画组其实存在它身上
+    int rc = EN.playAnimOn(n->id, want, restart);
+    (void)vm;
+    return vBool(rc >= 0);
+}
+static Value n_animName(VM& vm, std::vector<Value>& a) {
+    Node* n = argNode(vm, a, 0);
+    (void)vm;
+    return vStr(n ? EN.animNameOf(n->id) : "");
+}
+static Value n_animPlaying(VM& vm, std::vector<Value>& a) {
+    Node* n = argNode(vm, a, 0);
+    (void)vm;
+    return vBool(n ? n->animPlaying : false);
+}
+static Value n_stopAnim(VM& vm, std::vector<Value>& a) {
+    Node* n = argNode(vm, a, 0);
+    if (n) n->animPlaying = false;
+    (void)vm;
+    return vNull();
+}
+static Value n_animNames(VM& vm, std::vector<Value>& a) {
+    Node* n = argNode(vm, a, 0);
+    Value r = vArr();
+    GArr* g = asArr(r);
+    if (n && g) for (size_t i = 0; i < n->anims.size(); i++) g->v.push_back(vStr(n->anims[i].name));
+    (void)vm;
+    return r;
+}
+// 运行时加一组动画（不用改 project.json）
+static Value n_addAnim(VM& vm, std::vector<Value>& a) {
+    Node* n = argNode(vm, a, 0);
+    if (!n) return vNull();
+    AnimClip c;
+    c.name = argS(a, 1);
+    c.from = (int)argN(a, 2, 0);
+    c.to = (int)argN(a, 3, c.from);
+    c.fps = argN(a, 4, 8);
+    c.loop = a.size() > 5 ? argB(a, 5) : true;
+    n->anims.push_back(c);
+    if (n->animCount <= c.to) n->animCount = c.to + 1;
+    (void)vm;
+    return vNum((double)(n->anims.size() - 1));
+}
+// 让角色按移动方向自动切 run_right / run_left / run_up / run_down / run_idle
+static Value n_autoAnim(VM& vm, std::vector<Value>& a) {
+    Node* n = argNode(vm, a, 0);
+    if (!n) return vNull();
+    n->animAuto = argS(a, 1);
+    (void)vm;
+    return vNull();
+}
+// 精灵图一键切帧：setSheet(角色, "hero.png", 列, 行, 帧数, 帧率)
+static Value n_setSheet(VM& vm, std::vector<Value>& a) {
+    Node* n = argNode(vm, a, 0);
+    if (!n) return vNull();
+    int img = -1;
+    if (a.size() > 1) {
+        if (a[1].t == V_HANDLE && a[1].ht == H_IMAGE) img = a[1].h;
+        else if (a[1].t == V_STR) img = EN.loadImageCached(asStr(a[1]));
+    }
+    if (img >= 0) n->img = img;
+    n->animCols = argN(a, 2, 1);
+    n->animRows = argN(a, 3, 1);
+    n->animCount = (int)argN(a, 4, n->animCols * n->animRows);
+    n->animFPS = argN(a, 5, 8);
+    n->animFrame = 0;
+    n->animTime = 0;
+    (void)vm;
+    return vNull();
+}
+
+
+// ---------------- 瓦片地图 ----------------
+static Value n_tileAt(VM& vm, std::vector<Value>& a) {
+    Node* m = argNode(vm, a, 0);
+    (void)vm;
+    if (!m) return vNum(0);
+    return vNum(EN.tileIndexOf(m->id, (int)argN(a, 1, 0), (int)argN(a, 2, 0)));
+}
+static Value n_setTile(VM& vm, std::vector<Value>& a) {
+    Node* m = argNode(vm, a, 0);
+    if (!m || m->type != "tilemap") return vNull();
+    int c = (int)argN(a, 1, 0), r = (int)argN(a, 2, 0), idx = (int)argN(a, 3, 0);
+    if (c < 0 || r < 0 || c >= m->tileCols || r >= m->tileRows) return vNull();
+    size_t k = (size_t)r * m->tileCols + c;
+    if (k >= m->tiles.size()) m->tiles.resize(k + 1, 0);
+    m->tiles[k] = idx;
+    EN.rebuildTileShapes(m->id);     // 改了就得重建碰撞
+    return vNull();
+}
+static Value n_fillTiles(VM& vm, std::vector<Value>& a) {
+    Node* m = argNode(vm, a, 0);
+    if (!m || m->type != "tilemap") return vNull();
+    int idx = (int)argN(a, 1, 0);
+    if (m->tileCols > 0 && m->tileRows > 0)
+        m->tiles.assign((size_t)m->tileCols * m->tileRows, idx);
+    EN.rebuildTileShapes(m->id);
+    return vNull();
+}
+static Value n_tileWidth(VM& vm, std::vector<Value>& a) {
+    Node* m = argNode(vm, a, 0); (void)vm;
+    return vNum(m ? m->tileW : 0);
+}
+static Value n_tileHeight(VM& vm, std::vector<Value>& a) {
+    Node* m = argNode(vm, a, 0); (void)vm;
+    return vNum(m ? m->tileH : 0);
+}
+// 世界坐标 → 格子（返回 [-1,-1] 表示不在图上）
+static Value n_worldToTile(VM& vm, std::vector<Value>& a) {
+    Node* m = argNode(vm, a, 0);
+    Value r = vArr();
+    GArr* g = asArr(r);
+    if (!m || m->tileW <= 0 || m->tileH <= 0) { if (g) { g->v.push_back(vNum(-1)); g->v.push_back(vNum(-1)); } return r; }
+    double wx = argN(a, 1, 0), wy = argN(a, 2, 0);
+    double gx, gy; EN.nodeWorldPos(m, gx, gy);
+    double halfW = m->tileCols * m->tileW / 2.0, halfH = m->tileRows * m->tileH / 2.0;
+    int c = (int)std::floor((wx - (gx - halfW)) / m->tileW);
+    int rr = (int)std::floor((wy - (gy - halfH)) / m->tileH);
+    if (g) { g->v.push_back(vNum(c)); g->v.push_back(vNum(rr)); }
+    (void)vm;
+    return r;
+}
+static Value n_solidTiles(VM& vm, std::vector<Value>& a) {
+    Node* m = argNode(vm, a, 0);
+    Value r = vArr();
+    GArr* g = asArr(r);
+    if (m && g) for (size_t i = 0; i < m->solidTiles.size(); i++) g->v.push_back(vNum(m->solidTiles[i]));
+    (void)vm;
+    return r;
+}
+static Value n_setSolidTiles(VM& vm, std::vector<Value>& a) {
+    Node* m = argNode(vm, a, 0);
+    if (!m) return vNull();
+    m->solidTiles.clear();
+    for (size_t i = 1; i < a.size(); i++) m->solidTiles.push_back((int)argN(a, i, 0));
+    EN.rebuildTileShapes(m->id);
+    (void)vm;
+    return vNull();
+}
+
 static Value n_nodesWithScript(VM& vm, std::vector<Value>& a) {
     std::string want = argS(a, 0);
     Value r = vArr();
@@ -1488,6 +1657,16 @@ static Value n_shapesOf(VM& vm, std::vector<Value>& a) {
 static Value n_shapeNode(VM& vm, std::vector<Value>& a) {
     Shape* s = argShape(vm, a, 0);
     return nodeVal(s ? EN.getNode(s->node) : 0);
+}
+// 用「shape 节点」建的箱子：返回那个节点，方便查它的名字/父节点/子节点
+static Value n_shapeTreeNode(VM& vm, std::vector<Value>& a) {
+    Shape* s = argShape(vm, a, 0);
+    if (!s || !s->shapeNode) return vNull();
+    return nodeVal(EN.getNode(s->shapeNode));
+}
+static Value n_shapePart(VM& vm, std::vector<Value>& a) {
+    Shape* s = argShape(vm, a, 0);
+    return s ? vStr(s->name) : vStr("");
 }
 static Value n_findShape(VM& vm, std::vector<Value>& a) {
     Node* n = argNode(vm, a, 0);
@@ -1827,10 +2006,28 @@ static const NativeDef TABLE[] = {
     {"cameraY", 0, 0, "cameraY()", "摄像机中心 y", n_cameraY},
     {"bgMode", 0, 2, "bgMode(拼接方式, 视差)", "背景拼接方式 repeat/repeat-x/repeat-y/stretch/clamp", n_bgMode},
     {"setBackground", 0, 2, "setBackground(图片)", "设置自动绘制的背景", n_setBackground},
+    {"setBackgroundSize", 0, 2, "setBackgroundSize(宽, 高)", "背景绘制尺寸（0 = 用图片原始尺寸）", n_setBackgroundSize},
+    {"backgroundSize", 0, 0, "backgroundSize()", "背景当前的绘制尺寸 [宽, 高]", n_backgroundSize},
     {"collide", 2, 2, "collide(角色A, 角色B)", "两个角色是否相碰", n_collide},
     {"distance", 2, 2, "distance(角色A, 角色B)", "两个角色的距离", n_distance},
     {"onCollision", 3, 3, "onCollision(角色A, 角色B, 函数)", "相碰时调用函数", n_onCollision},
     {"anim", 3, 4, "anim(角色, 列数, 行数, 帧率)", "设置角色帧动画", n_anim},
+    {"playAnim", 2, 3, "playAnim(节点, 动画名, 重播)", "切换到某一组动画（run_up / run_left …）", n_playAnim},
+    {"animName", 1, 1, "animName(节点)", "当前在播的动画组名字", n_animName},
+    {"animPlaying", 1, 1, "animPlaying(节点)", "动画还在播吗（非循环播完变 false）", n_animPlaying},
+    {"stopAnim", 1, 1, "stopAnim(节点)", "停在当前帧", n_stopAnim},
+    {"animNames", 1, 1, "animNames(节点)", "这个节点有哪些动画组（数组）", n_animNames},
+    {"addAnim", 2, 6, "addAnim(节点, 名字, 起始帧, 结束帧, 帧率, 循环)", "运行时加一组动画", n_addAnim},
+    {"autoAnim", 2, 2, "autoAnim(节点, 前缀)", "按移动方向自动切 前缀_right/_left/_up/_down/_idle", n_autoAnim},
+    {"setSheet", 1, 6, "setSheet(节点, 图片, 列, 行, 帧数, 帧率)", "精灵图一键切帧", n_setSheet},
+    {"tileAt", 2, 3, "tileAt(地图, 列, 行)", "某一格的图块序号（0 = 空）", n_tileAt},
+    {"setTile", 3, 4, "setTile(地图, 列, 行, 序号)", "改一格（会重建碰撞箱）", n_setTile},
+    {"fillTiles", 1, 2, "fillTiles(地图, 序号)", "整张地图填满某个图块", n_fillTiles},
+    {"tileWidth", 1, 1, "tileWidth(地图)", "单块宽", n_tileWidth},
+    {"tileHeight", 1, 1, "tileHeight(地图)", "单块高", n_tileHeight},
+    {"worldToTile", 1, 3, "worldToTile(地图, x, y)", "世界坐标转格子 [列, 行]", n_worldToTile},
+    {"solidTiles", 1, 1, "solidTiles(地图)", "哪些图块算实体", n_solidTiles},
+    {"setSolidTiles", 1, 9, "setSolidTiles(地图, 序号...)", "设置实体图块（会重建碰撞箱）", n_setSolidTiles},
     {"tween", 4, 6, "tween(角色, 属性, 目标值, 秒数, 缓动)", "补间动画", n_tween},
     {"shake", 0, 2, "shake(强度, 秒数)", "屏幕震动", n_shake},
     {"particles", 3, 8, "particles(x, y, 数量, r, g, b)", "粒子爆发", n_particles},
@@ -1927,7 +2124,9 @@ static const NativeDef TABLE[] = {
     {"shapeCount", 1, 1, "shapeCount(节点)", "碰撞箱个数", n_shapeCount},
     {"shapeAt", 2, 2, "shapeAt(节点, 序号)", "取第 i 个碰撞箱", n_shapeAt},
     {"shapes", 1, 1, "shapes(节点)", "所有碰撞箱（数组）", n_shapesOf},
-    {"shapeNode", 1, 1, "shapeNode(碰撞箱)", "这个箱子属于哪个节点", n_shapeNode},
+    {"shapeNode", 1, 1, "shapeNode(碰撞箱)", "这个箱子属于哪个节点（真正走物理的那个）", n_shapeNode},
+    {"shapeTreeNode", 1, 1, "shapeTreeNode(碰撞箱)", "用碰撞箱节点建的箱子：返回那个节点，否则 null", n_shapeTreeNode},
+    {"shapePart", 1, 1, "shapePart(碰撞箱)", "这个箱子的部位名（节点名 / shapes[].name）", n_shapePart},
     {"findShape", 2, 2, "findShape(节点, 名字)", "按名字找碰撞箱", n_findShape},
     {"overlaps", 2, 2, "overlaps(节点A, 节点B)", "两个节点有没有碰撞箱重叠", n_overlaps},
     {"overlapInfo", 2, 2, "overlapInfo(节点A, 节点B)", "重叠详情：哪个箱撞了哪个箱", n_overlapInfo},

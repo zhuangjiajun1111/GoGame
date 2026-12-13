@@ -77,7 +77,7 @@
     J.push({
       type: 'g_if',
       message0: '如果 %1',
-      args0: [{ type: 'field_input', name: 'COND', text: 'true' }],
+      args0: [{ type: 'input_value', name: 'COND', check: 'Expr' }],
       message1: '%1',
       args1: [{ type: 'input_statement', name: 'BODY' }],
       colour: C.flow, previousStatement: null, nextStatement: null
@@ -85,7 +85,7 @@
     J.push({
       type: 'g_ifelse',
       message0: '如果 %1',
-      args0: [{ type: 'field_input', name: 'COND', text: 'true' }],
+      args0: [{ type: 'input_value', name: 'COND', check: 'Expr' }],
       message1: '那么 %1',
       args1: [{ type: 'input_statement', name: 'BODY' }],
       message2: '否则 %1',
@@ -95,7 +95,7 @@
     J.push({
       type: 'g_while',
       message0: '只要 %1 就一直重复',
-      args0: [{ type: 'field_input', name: 'COND', text: 'true' }],
+      args0: [{ type: 'input_value', name: 'COND', check: 'Expr' }],
       message1: '%1',
       args1: [{ type: 'input_statement', name: 'BODY' }],
       colour: C.flow, previousStatement: null, nextStatement: null
@@ -126,7 +126,7 @@
     J.push({
       type: 'g_return',
       message0: '返回 %1',
-      args0: [{ type: 'field_input', name: 'VALUE', text: '' }],
+      args0: [{ type: 'input_value', name: 'VALUE', check: 'Expr' }],
       colour: C.flow, previousStatement: null, tooltip: '留空表示不返回任何东西'
     });
     J.push({
@@ -185,7 +185,7 @@
       args0: [
         { type: 'field_dropdown', name: 'KIND', options: [['变量', 'let'], ['常量', 'const']] },
         { type: 'field_input', name: 'NAME', text: 'value' },
-        { type: 'field_input', name: 'VALUE', text: '0' }
+        { type: 'input_value', name: 'VALUE', check: 'Expr' }
       ],
       colour: C.data, previousStatement: null, nextStatement: null
     });
@@ -194,7 +194,7 @@
       message0: '设置 %1 = %2',
       args0: [
         { type: 'field_input', name: 'TARGET', text: 'hero.x' },
-        { type: 'field_input', name: 'VALUE', text: '0' }
+        { type: 'input_value', name: 'VALUE', check: 'Expr' }
       ],
       colour: C.data, previousStatement: null, nextStatement: null
     });
@@ -206,6 +206,88 @@
       args0: [{ type: 'field_input', name: 'CODE', text: '// ...' }],
       colour: C.raw, previousStatement: null, nextStatement: null,
       tooltip: '这段代码积木看不懂，原样保留；在代码视图里编辑更方便'
+    });
+
+
+    // ---- 取值积木（能拖进「如果」「设置」的空槽里）----
+    J.push({
+      type: 'g_expr',
+      message0: '值 %1',
+      args0: [{ type: 'field_input', name: 'CODE', text: 'true' }],
+      output: 'Expr',
+      colour: C.op,
+      tooltip: '直接写一段表达式。代码刷新后没有被积木覆盖的判断都变成这个块，双击就能改。'
+    });
+    J.push({
+      type: 'g_key',
+      message0: '按住 %1',
+      args0: [{ type: 'field_dropdown', name: 'KEY', options: [['left','left'],['right','right'],['up','up'],['down','down'],['space','space'],['enter','enter'],['escape','escape'],['shift','shift'],['ctrl','ctrl'],['alt','alt'],['a','a'],['d','d'],['w','w'],['s','s'],['j','j'],['k','k'],['l','l'],['i','i']] }],
+      output: 'Expr', colour: C.op,
+      tooltip: 'key(键)：这个键是不是一直按着'
+    });
+    J.push({
+      type: 'g_keypressed',
+      message0: '刚按下 %1',
+      args0: [{ type: 'field_dropdown', name: 'KEY', options: [['left','left'],['right','right'],['up','up'],['down','down'],['space','space'],['enter','enter'],['escape','escape'],['shift','shift'],['ctrl','ctrl'],['alt','alt'],['a','a'],['d','d'],['w','w'],['s','s'],['j','j'],['k','k'],['l','l'],['i','i']] }],
+      output: 'Expr', colour: C.op,
+      tooltip: 'keyPressed(键)：只在按下的那一帧为真'
+    });
+    J.push({
+      type: 'g_me',
+      message0: '我的节点 me',
+      output: 'Expr', colour: C.op,
+      tooltip: '脚本绑定的那个节点'
+    });
+    J.push({
+      type: 'g_collide',
+      message0: '%1 和 %2 相碰',
+      args0: [
+        { type: 'input_value', name: 'A', check: 'Expr' },
+        { type: 'input_value', name: 'B', check: 'Expr' }
+      ],
+      output: 'Expr', colour: C.op,
+      tooltip: 'collide(a, b)：两个节点的碰撞箱是否重叠'
+    });
+    J.push({
+      type: 'g_callon',
+      message0: '让 %1 执行 %2 参数 %3',
+      args0: [
+        { type: 'input_value', name: 'NODE', check: 'Expr' },
+        { type: 'field_input', name: 'FN', text: 'hit' },
+        { type: 'field_input', name: 'ARGS', text: '6' }
+      ],
+      output: 'Expr', colour: C.op,
+      tooltip: 'callOn(节点, 函数, 参数)：在别的节点脚本里调函数并取回返回值'
+    });
+    J.push({
+      type: 'g_field',
+      message0: '%1 的 %2',
+      args0: [
+        { type: 'input_value', name: 'NODE', check: 'Expr' },
+        { type: 'field_dropdown', name: 'ATTR', options: [
+          ['x', 'x'], ['y', 'y'], ['角度', 'angle'], ['透明度', 'alpha'], ['缩放', 'scale'],
+          ['宽', 'w'], ['高', 'h'], ['速度x', 'vx'], ['速度y', 'vy'], ['可见', 'visible'],
+          ['名字', 'name']
+        ] }
+      ],
+      output: 'Expr', colour: C.op,
+      tooltip: '读某个节点的属性，比如 me 的 x'
+    });
+    J.push({
+      type: 'g_num',
+      message0: '数字 %1',
+      args0: [{ type: 'field_input', name: 'V', text: '0' }],
+      output: 'Expr', colour: C.op
+    });
+    J.push({
+      type: 'g_random',
+      message0: '随机整数 %1 到 %2',
+      args0: [
+        { type: 'input_value', name: 'MIN', check: 'Expr' },
+        { type: 'input_value', name: 'MAX', check: 'Expr' }
+      ],
+      output: 'Expr', colour: C.op,
+      tooltip: 'randomInt(最小, 最大)，含两端'
     });
 
     Blockly.common.defineBlocksWithJsonArray(J);
@@ -361,19 +443,53 @@
     return (v === null || v === undefined) ? (def || '') : v;
   };
 
+  // 读一个「值插槽」：插了积木就生成那个积木的代码，没插就用默认值
+  BlockEditor.prototype.exprOf = function (b, name, def) {
+    const t = b.getInputTargetBlock ? b.getInputTargetBlock(name) : null;
+    if (!t) return (def === undefined ? '' : def);
+    const code = this.emitExpr(t);
+    return code === '' ? (def === undefined ? '' : def) : code;
+  };
+
+  BlockEditor.prototype.emitExpr = function (b) {
+    if (!b) return '';
+    const f = this.field.bind(this, b);
+    const E = this.exprOf.bind(this, b);
+    switch (b.type) {
+      case 'g_expr': return f('CODE', '');
+      case 'g_key': return 'key("' + f('KEY', 'space') + '")';
+      case 'g_keypressed': return 'keyPressed("' + f('KEY', 'space') + '")';
+      case 'g_me': return 'me';
+      case 'g_num': return f('V', '0');
+      case 'g_field': return E('NODE', 'me') + '.' + f('ATTR', 'x');
+      case 'g_collide': return 'collide(' + E('A', 'me') + ', ' + E('B', 'other') + ')';
+      case 'g_random': return 'randomInt(' + E('MIN', '0') + ', ' + E('MAX', '10') + ')';
+      case 'g_callon': {
+        const a = f('ARGS', '').trim();
+        return 'callOn(' + E('NODE', 'me') + ', "' + f('FN', 'hit') + '"' + (a ? ', ' + a : '') + ')';
+      }
+      default: {
+        // 其它块当表达式用：能生成语句就去掉结尾分号
+        const st = this.emitStmt(b, 0);
+        return st ? st.replace(/;\s*$/, '') : '';
+      }
+    }
+  };
+
   BlockEditor.prototype.emitStmt = function (b, depth) {
     const f = this.field.bind(this, b);
+    const x = this.exprOf.bind(this, b);
     switch (b.type) {
       case 'g_if':
-        return 'if (' + f('COND') + ') {\n' + this.emitBody(b, 'BODY', depth + 1) + '    '.repeat(depth) + '}';
+        return 'if (' + x('COND', 'true') + ') {\n' + this.emitBody(b, 'BODY', depth + 1) + '    '.repeat(depth) + '}';
       case 'g_ifelse': {
         const hasElse = !!b.getInputTargetBlock('ELSE');
-        let s = 'if (' + f('COND') + ') {\n' + this.emitBody(b, 'BODY', depth + 1) + '    '.repeat(depth) + '}';
+        let s = 'if (' + x('COND', 'true') + ') {\n' + this.emitBody(b, 'BODY', depth + 1) + '    '.repeat(depth) + '}';
         if (hasElse) s += ' else {\n' + this.emitBody(b, 'ELSE', depth + 1) + '    '.repeat(depth) + '}';
         return s;
       }
       case 'g_while':
-        return 'while (' + f('COND') + ') {\n' + this.emitBody(b, 'BODY', depth + 1) + '    '.repeat(depth) + '}';
+        return 'while (' + x('COND', 'true') + ') {\n' + this.emitBody(b, 'BODY', depth + 1) + '    '.repeat(depth) + '}';
       case 'g_for':
         return 'for (' + f('INIT') + '; ' + f('COND') + '; ' + f('STEP') + ') {\n' +
           this.emitBody(b, 'BODY', depth + 1) + '    '.repeat(depth) + '}';
@@ -381,7 +497,7 @@
         return 'for (let ' + f('VAR') + ' in ' + f('ITER') + ') {\n' +
           this.emitBody(b, 'BODY', depth + 1) + '    '.repeat(depth) + '}';
       case 'g_return': {
-        const v = f('VALUE').trim();
+        const v = x('VALUE', '').trim();
         return 'return' + (v ? ' ' + v : '') + ';';
       }
       case 'g_break': return 'break;';
@@ -401,10 +517,10 @@
       }
       case 'g_let': {
         const kind = f('KIND') || 'let';
-        return kind + ' ' + f('NAME') + ' = ' + (f('VALUE').trim() || 'null') + ';';
+        return kind + ' ' + f('NAME') + ' = ' + (x('VALUE', 'null').trim() || 'null') + ';';
       }
       case 'g_assign':
-        return f('TARGET') + ' = ' + (f('VALUE').trim() || 'null') + ';';
+        return f('TARGET') + ' = ' + (x('VALUE', 'null').trim() || 'null') + ';';
       case 'g_raw':
         return f('CODE');
       case 'g_setup': case 'g_loop': case 'g_func': case 'g_scene':
@@ -479,6 +595,13 @@
     return { blocks: { languageVersion: 0, blocks: blocks } };
   };
 
+  // 把一段源码文本放进「值插槽」的 shadow 里（显示成一个灰色小积木，双击就能改）
+  BlockEditor.prototype.slot = function (st, name, text) {
+    st.inputs = st.inputs || {};
+    st.inputs[name] = { shadow: { type: 'g_expr', fields: { CODE: text } } };
+    return st;
+  };
+
   BlockEditor.prototype.withBody = function (st, name, blockNode) {
     const body = this.bodyState(blockNode);
     if (body) { st.inputs = st.inputs || {}; st.inputs[name] = { block: body }; }
@@ -525,23 +648,22 @@
       return { NAME: name, ARGS: e.kids.slice(1).map(T).join(', ') };
     };
     switch (n.k) {
-      case 'Let':
-        return { type: 'g_let', fields: {
-          KIND: n.f ? 'const' : 'let',
-          NAME: n.v || '',
-          VALUE: n.kids && n.kids[0] ? T(n.kids[0]) : 'null'
-        } };
+      case 'Let': {
+        const st = { type: 'g_let', fields: { KIND: n.f ? 'const' : 'let', NAME: n.v || '' } };
+        return this.slot(st, 'VALUE', n.kids && n.kids[0] ? T(n.kids[0]) : 'null');
+      }
       case 'Assign':
-        return { type: 'g_assign', fields: { TARGET: T(n.kids[0]), VALUE: T(n.kids[1]) } };
+        return this.slot({ type: 'g_assign', fields: { TARGET: T(n.kids[0]) } },
+          'VALUE', T(n.kids[1]));
       case 'If': {
         const hasElse = !!(n.kids[2] && n.kids[2].kids && n.kids[2].kids.length);
-        const st = this.withBody({ type: hasElse ? 'g_ifelse' : 'g_if', fields: { COND: T(n.kids[0]) } },
-          'BODY', n.kids[1]);
+        const st = this.withBody(this.slot({ type: hasElse ? 'g_ifelse' : 'g_if' },
+          'COND', T(n.kids[0])), 'BODY', n.kids[1]);
         if (hasElse) this.withBody(st, 'ELSE', n.kids[2]);
         return st;
       }
       case 'While':
-        return this.withBody({ type: 'g_while', fields: { COND: T(n.kids[0]) } }, 'BODY', n.kids[1]);
+        return this.withBody(this.slot({ type: 'g_while' }, 'COND', T(n.kids[0])), 'BODY', n.kids[1]);
       case 'For': {
         const init = n.kids[0] && n.kids[0].kids && n.kids[0].kids[0] ? n.kids[0].kids[0] : n.kids[0];
         return this.withBody({
@@ -555,7 +677,7 @@
           fields: { ITER: T(n.kids[0]), VAR: n.v || 'item' }
         }, 'BODY', n.kids[1]);
       case 'Return':
-        return { type: 'g_return', fields: { VALUE: n.kids && n.kids[0] ? T(n.kids[0]) : '' } };
+        return this.slot({ type: 'g_return' }, 'VALUE', n.kids && n.kids[0] ? T(n.kids[0]) : '');
       case 'Break': return { type: 'g_break' };
       case 'Continue': return { type: 'g_continue' };
       case 'Wake': {
@@ -584,6 +706,13 @@
   };
 
   /* ---------------- 工具箱 / 主题 ---------------- */
+  // 给工具箱里的块预设一个影子（不插也会显示成灰色小积木，直接就能改）
+  function withShadow(entry, input, text) {
+    entry.inputs = entry.inputs || {};
+    entry.inputs[input] = { shadow: { type: 'g_expr', fields: { CODE: text } } };
+    return entry;
+  }
+
   function callEntry(name, args, label) {
     return {
       kind: 'block', type: 'g_call',
@@ -606,17 +735,30 @@
         },
         {
           kind: 'category', name: '流程', colour: C.flow, contents: [
-            { kind: 'block', type: 'g_if' },
-            { kind: 'block', type: 'g_ifelse' },
-            { kind: 'block', type: 'g_while' },
+            withShadow({ kind: 'block', type: 'g_if' }, 'COND', 'true'),
+            withShadow({ kind: 'block', type: 'g_ifelse' }, 'COND', 'true'),
+            withShadow({ kind: 'block', type: 'g_while' }, 'COND', 'true'),
             { kind: 'block', type: 'g_for' },
             { kind: 'block', type: 'g_forin' },
-            { kind: 'block', type: 'g_return' },
+            withShadow({ kind: 'block', type: 'g_return' }, 'VALUE', ''),
             { kind: 'block', type: 'g_break' },
             { kind: 'block', type: 'g_continue' },
             { kind: 'block', type: 'g_wait' },
             { kind: 'block', type: 'g_wake' },
             { kind: 'block', type: 'g_await' }
+          ]
+        },
+        {
+          kind: 'category', name: '取值', colour: C.op, contents: [
+            { kind: 'block', type: 'g_key' },
+            { kind: 'block', type: 'g_keypressed' },
+            { kind: 'block', type: 'g_me' },
+            withShadow({ kind: 'block', type: 'g_field' }, 'NODE', 'me'),
+            withShadow({ kind: 'block', type: 'g_collide' }, 'A', 'me'),
+            withShadow({ kind: 'block', type: 'g_callon' }, 'NODE', 'me'),
+            withShadow({ kind: 'block', type: 'g_random' }, 'MIN', '0'),
+            { kind: 'block', type: 'g_num' },
+            { kind: 'block', type: 'g_expr' }
           ]
         },
         {
@@ -643,8 +785,8 @@
         },
         {
           kind: 'category', name: '数据', colour: C.data, contents: [
-            { kind: 'block', type: 'g_let' },
-            { kind: 'block', type: 'g_assign' },
+            withShadow({ kind: 'block', type: 'g_let' }, 'VALUE', '0'),
+            withShadow({ kind: 'block', type: 'g_assign' }, 'VALUE', '0'),
             callEntry('setShared', '"hits", 0', '跨脚本共享数据'),
             callEntry('getShared', '"hits", 0'),
             callEntry('save', '"key", value'),

@@ -17,7 +17,7 @@
 | `ggs_image.cpp` | PNG/BMP/TGA 解码，inflate | 原样用 |
 | `ggs_engine.*` | 节点树、物理、场景文件、相机、粒子、补间、音频混音 | 原样用 |
 | `ggs_collision.*` | 碰撞数学（SAT / 最近点 / 射线），无平台依赖 | 原样用 |
-| `ggs_native.cpp` | 184 个内置函数 | 原样用 |
+| `ggs_native.cpp` | 204 个内置函数 | 原样用 |
 | `main.cpp` | 命令分发 | 需要重写一个 `app_main` |
 
 依赖只有 `<vector> <map> <string> <cmath> <cstdio>` 这些标准库，没有 STL 之外的库。

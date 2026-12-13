@@ -253,6 +253,18 @@ def _norm_node(n):
     if not isinstance(out.get('shapes'), list):
         out['shapes'] = []
     out['shapes'] = [_norm_shape(x) for x in out['shapes'] if isinstance(x, dict)]
+    # 碰撞箱节点：补上自己的字段（不写进其它类型的节点，免得 JSON 里到处是没用的键）
+    if out.get('type') == 'shape':
+        given = (n or {})
+        out.setdefault('kind', 'rect')
+        out.setdefault('enabled', True)
+        out.setdefault('trigger', False)
+        if 'solid' not in given:                      # 箱子默认是挡人的
+            out['solid'] = not out.get('trigger', False)
+        out.setdefault('layer', 1)
+        out.setdefault('mask', 2147483647)
+        out['w'] = out.get('w') or 32
+        out['h'] = out.get('h') or (out['w'] if out.get('kind') == 'circle' else 16)
     if not isinstance(out.get('children'), list):
         out['children'] = []
     out['children'] = [_norm_node(c) for c in out['children'] if isinstance(c, dict)]
@@ -1091,9 +1103,14 @@ class Handler(BaseHTTPRequestHandler):
             name = (body.get('name') or m.get('name') or 'game').strip()
             name = ''.join(c for c in name if c not in '\\/:*?"<>|') or 'game'
             mode = body.get('mode') or 'single'
+            # 是否保留黑色控制台窗口：None 表示按 project.json 的 console 字段
+            console = body.get('console')
+            if console is None:
+                console = m.get('console', True)
+            cflag = '1' if console else '0'
             if mode == 'folder':
                 out = os.path.join(d, 'dist', name)
-                code, msg = run_capture([PLAYER, '--export-folder', out, d], d, 180)
+                code, msg = run_capture([PLAYER, '--export-folder', out, d, cflag], d, 180)
                 ok = code == 0 and os.path.isdir(out)
                 files = []
                 size = 0
@@ -1110,7 +1127,7 @@ class Handler(BaseHTTPRequestHandler):
             if not name.lower().endswith('.exe'):
                 name += '.exe'
             out = os.path.join(d, name)
-            code, msg = run_capture([PLAYER, '--export', out, d], d, 180)
+            code, msg = run_capture([PLAYER, '--export', out, d, cflag], d, 180)
             ok = code == 0 and os.path.isfile(out)
             size = os.path.getsize(out) if ok else 0
             return self._json({'ok': ok, 'message': msg.strip(), 'mode': 'single',

@@ -35,7 +35,11 @@
     { k: 'node', label: '节点', color: '#8b93a7', hint: '空的容器，用来分组或当锚点' },
     { k: 'area', label: '区域', color: '#26c6da', hint: '不推挤的触发区，默认触发箱' },
     { k: 'label', label: '文字', color: '#e0b050', hint: '显示一段文字' },
-    { k: 'camera', label: '摄像机', color: '#b07cf0', hint: '跟随节点用的镜头锚点' }
+    { k: 'camera', label: '摄像机', color: '#b07cf0', hint: '跟随节点用的镜头锚点' },
+    { k: 'collision', label: '碰撞容器', color: '#ff9f5a', hint: '把下面的碰撞箱子节点汇总给父节点' },
+    { k: 'shape', label: '碰撞箱', color: '#ffd166', hint: '一个矩形或圆形碰撞箱，命中时能报出它的名字' },
+    { k: 'anim', label: '动画', color: '#f06fb0', hint: '挂在节点下面，自动驱动那个节点的帧动画' },
+    { k: 'tilemap', label: '瓦片地图', color: '#4fd1a5', hint: '用图集拼地图，可以设哪些瓦片是实体' }
   ];
 
   U.typeInfo = function (t) {
@@ -208,6 +212,60 @@
     return { w: w, h: h };
   };
 
+  // 图集切块：返回 { cols, rows, count }，瓦片编号从 1 开始，按行优先
+  U.sheetGrid = function (imgW, imgH, tw, th) {
+    const cols = Math.max(1, Math.floor((imgW || 0) / (tw || 1)));
+    const rows = Math.max(1, Math.floor((imgH || 0) / (th || 1)));
+    return { cols: cols, rows: rows, count: cols * rows };
+  };
+
+  // 一个瓦片编号在图集里的源矩形
+  U.tileRect = function (idx, sheetCols, tw, th) {
+    const i = Math.max(0, (idx | 0) - 1);
+    return { sx: (i % sheetCols) * tw, sy: Math.floor(i / sheetCols) * th, sw: tw, sh: th };
+  };
+
+  // ---- 自动拼接（terrain）：4 位掩码 1=上 2=右 4=下 8=左 ----
+  // 只关心「同一块地形」的邻居：非空就算连着。mask → 图块序号 的映射表存在节点上。
+  U.terrainMask = function (n, col, row) {
+    const cols = +n.cols || 0, rows = +n.rows || 0;
+    const data = n.data || [];
+    const at = function (c, r) {
+      if (c < 0 || r < 0 || c >= cols || r >= rows) return 0;
+      return data[r * cols + c] | 0;
+    };
+    let m = 0;
+    if (at(col, row - 1) > 0) m |= 1;   // 上
+    if (at(col + 1, row) > 0) m |= 2;   // 右
+    if (at(col, row + 1) > 0) m |= 4;   // 下
+    if (at(col - 1, row) > 0) m |= 8;   // 左
+    return m;
+  };
+
+  // 按掩码取应该显示哪块瓦片；没有配置这项就返回 0（保持原样）
+  U.terrainTile = function (n, mask) {
+    const map = n.terrain || {};
+    const v = map[String(mask)];
+    return (v === undefined || v === null) ? 0 : (v | 0);
+  };
+
+  // 碰撞容器：算出包住所有 shape 子节点的局部包围盒（用于画虚线框）
+  U.collisionBounds = function (n) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, hit = false;
+    (n.children || []).forEach(function (k) {
+      if (k.type !== 'shape') return;
+      const w = +k.w || 32, h = +k.h || w;
+      const isCircle = (k.kind || 'rect') === 'circle';
+      const bw = isCircle ? w : w, bh = isCircle ? w : h;
+      const cx = +k.x || 0, cy = +k.y || 0;
+      x0 = Math.min(x0, cx - bw / 2); x1 = Math.max(x1, cx + bw / 2);
+      y0 = Math.min(y0, cy - bh / 2); y1 = Math.max(y1, cy + bh / 2);
+      hit = true;
+    });
+    if (!hit) return { w: 8, h: 8 };
+    return { w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+  };
+
   /* ---------------- 碰撞箱世界几何 ---------------- */
   U.shapeXf = function (xf, s) {
     const rad = (xf.angle || 0) * Math.PI / 180;
@@ -294,6 +352,14 @@
     Object.keys(U.NODE_DEFAULTS).forEach(function (k) {
       if (k === 'children' || k === 'shapes') return;
       if (n[k] !== undefined) out[k] = n[k];
+    });
+    // 后来新增的字段（tileset/tileW/cols/rows/data、anims、shape 的 kind/mask…）
+    // 也要一起带上，否则存盘时会被白名单吞掉
+    Object.keys(n).forEach(function (k) {
+      if (k === 'children' || k === 'shapes') return;
+      if (k in out) return;
+      if (n[k] === undefined || typeof n[k] === 'function') return;
+      out[k] = n[k];
     });
     return out;
   };

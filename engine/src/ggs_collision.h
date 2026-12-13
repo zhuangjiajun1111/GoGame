@@ -23,7 +23,8 @@ enum ShapeKind {
 // 挂在节点上的碰撞箱
 struct Shape {
     int id;              // 全局唯一 id（1 起）
-    int node;            // 所属节点 id
+    int node;            // 所属节点 id（真正参与物理的那个）
+    int shapeNode;       // 用「shape 节点」建的箱子，记下那个节点 id；0 = 传统写法
     std::string name;    // 名字，回调里用它区分是哪个箱（"body" / "head" / "sword"）
     ShapeKind kind;
     double ox, oy;       // 中心相对节点原点的偏移（会跟着节点角度一起转）
@@ -37,7 +38,7 @@ struct Shape {
     int mask;            // 想检测哪些层
 
     Shape()
-        : id(0), node(0), kind(SHAPE_RECT), ox(0), oy(0), w(32), h(32), r(16), angle(0),
+        : id(0), node(0), shapeNode(0), kind(SHAPE_RECT), ox(0), oy(0), w(32), h(32), r(16), angle(0),
           enabled(true), solid(true), trigger(false), layer(1), mask(0x7FFFFFFF) {}
 };
 

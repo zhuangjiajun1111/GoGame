@@ -1,0 +1,11 @@
+// 背景滚动（角色不动，世界在动）
+setup() {
+    createWindow(960, 600, "大世界");
+    hero = actor("hero.png", 480, 300);
+    autobackgroundmove(hero, "bg.png", "repeat", 1.0);
+    automove(hero, 300);
+}
+
+loop() {
+    uiText("坐标 " + int(hero.x) + ", " + int(hero.y), 24, 20, 18, 235, 242, 255);
+}
