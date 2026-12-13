@@ -9,6 +9,20 @@
 - `check1.js`：语法检查错误行高亮 + 导出 exe + 导出文件可运行
 - `newproj.js`：新建项目（模板）、新建文件、视图切换、快速上手
 - `apkui.js`：导出菜单的 `.apk` 项、外部项目的「外」标记与移出叉、新建弹窗的文件夹选择
+- `check_blocks.js`：**积木往返回归**。Node 里用内置 Blockly 的无头 Workspace，
+  对 `projects/**/*.ggs` 做「源码 → AST → 积木 → 源码」，验证生成代码能编译、无连接错误、
+  二次往返幂等、没有 `原始代码` 兜底块。改完 `blockly_editor.js` 必跑。
+- `check_blocks_syntax.js`：针对性语法断言（复合赋值、括号优先级、`else if`、`async`、
+  注释、数组/对象、转义字符串、`for-in`、`await/wake` 等）。
+- `check_blocks_ui.js`：真实浏览器渲染验证，需要 8614 端口的编辑器服务 + 9222 的 CDP Edge，
+  会打开 `snake` 切到积木视图并检查 JS 报错、块数量、`原始代码` 残留，产出 `misc/blocks_view.png`。
+
+`check_blocks.js` / `check_blocks_syntax.js` 不需要浏览器，直接跑：
+
+```bat
+node misc\check_blocks.js
+node misc\check_blocks_syntax.js
+```
 
 用法：
 

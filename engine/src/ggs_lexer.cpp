@@ -161,31 +161,53 @@ bool Lexer::run(const std::string& source) {
 
         advance();
         switch (c) {
-            case '+': if (peek() == '+') { advance(); addTok(TK_INC, "++", start, ls, cs); }
-                      else if (peek() == '=') { advance(); addTok(TK_PLUS_A, "+=", start, ls, cs); }
-                      else addTok(TK_PLUS, "+", start, ls, cs); break;
-            case '-': if (peek() == '-') { advance(); addTok(TK_DEC, "--", start, ls, cs); }
-                      else if (peek() == '=') { advance(); addTok(TK_MINUS_A, "-=", start, ls, cs); }
-                      else if (peek() == '>') { advance(); addTok(TK_ARROW, "->", start, ls, cs); }
-                      else addTok(TK_MINUS, "-", start, ls, cs); break;
-            case '*': if (peek() == '=') { advance(); addTok(TK_STAR_A, "*=", start, ls, cs); }
-                      else addTok(TK_STAR, "*", start, ls, cs); break;
-            case '/': if (peek() == '=') { advance(); addTok(TK_SLASH_A, "/=", start, ls, cs); }
-                      else addTok(TK_SLASH, "/", start, ls, cs); break;
-            case '%': if (peek() == '=') { advance(); addTok(TK_PERCENT_A, "%=", start, ls, cs); }
-                      else addTok(TK_PERCENT, "%", start, ls, cs); break;
-            case '=': if (peek() == '=') { advance(); addTok(TK_EQ, "==", start, ls, cs); }
-                      else addTok(TK_ASSIGN, "=", start, ls, cs); break;
-            case '!': if (peek() == '=') { advance(); addTok(TK_NE, "!=", start, ls, cs); }
-                      else addTok(TK_NOT, "!", start, ls, cs); break;
-            case '<': if (peek() == '=') { advance(); addTok(TK_LE, "<=", start, ls, cs); }
-                      else addTok(TK_LT, "<", start, ls, cs); break;
-            case '>': if (peek() == '=') { advance(); addTok(TK_GE, ">=", start, ls, cs); }
-                      else addTok(TK_GT, ">", start, ls, cs); break;
-            case '&': if (peek() == '&') { advance(); addTok(TK_AND, "&&", start, ls, cs); }
-                      else { error = "不认识的符号 '&'（请使用 &&）"; return false; } break;
-            case '|': if (peek() == '|') { advance(); addTok(TK_OR, "||", start, ls, cs); }
-                      else addTok(TK_PIPE, "|", start, ls, cs); break;
+            case '+':
+                if (peek() == '+') { advance(); addTok(TK_INC, "++", start, ls, cs); }
+                else if (peek() == '=') { advance(); addTok(TK_PLUS_A, "+=", start, ls, cs); }
+                else addTok(TK_PLUS, "+", start, ls, cs);
+                break;
+            case '-':
+                if (peek() == '-') { advance(); addTok(TK_DEC, "--", start, ls, cs); }
+                else if (peek() == '=') { advance(); addTok(TK_MINUS_A, "-=", start, ls, cs); }
+                else if (peek() == '>') { advance(); addTok(TK_ARROW, "->", start, ls, cs); }
+                else addTok(TK_MINUS, "-", start, ls, cs);
+                break;
+            case '*':
+                if (peek() == '=') { advance(); addTok(TK_STAR_A, "*=", start, ls, cs); }
+                else addTok(TK_STAR, "*", start, ls, cs);
+                break;
+            case '/':
+                if (peek() == '=') { advance(); addTok(TK_SLASH_A, "/=", start, ls, cs); }
+                else addTok(TK_SLASH, "/", start, ls, cs);
+                break;
+            case '%':
+                if (peek() == '=') { advance(); addTok(TK_PERCENT_A, "%=", start, ls, cs); }
+                else addTok(TK_PERCENT, "%", start, ls, cs);
+                break;
+            case '=':
+                if (peek() == '=') { advance(); addTok(TK_EQ, "==", start, ls, cs); }
+                else addTok(TK_ASSIGN, "=", start, ls, cs);
+                break;
+            case '!':
+                if (peek() == '=') { advance(); addTok(TK_NE, "!=", start, ls, cs); }
+                else addTok(TK_NOT, "!", start, ls, cs);
+                break;
+            case '<':
+                if (peek() == '=') { advance(); addTok(TK_LE, "<=", start, ls, cs); }
+                else addTok(TK_LT, "<", start, ls, cs);
+                break;
+            case '>':
+                if (peek() == '=') { advance(); addTok(TK_GE, ">=", start, ls, cs); }
+                else addTok(TK_GT, ">", start, ls, cs);
+                break;
+            case '&':
+                if (peek() == '&') { advance(); addTok(TK_AND, "&&", start, ls, cs); }
+                else { error = "不认识的符号 '&'（请使用 &&）"; return false; }
+                break;
+            case '|':
+                if (peek() == '|') { advance(); addTok(TK_OR, "||", start, ls, cs); }
+                else addTok(TK_PIPE, "|", start, ls, cs);
+                break;
             case '(': addTok(TK_LPAREN, "(", start, ls, cs); break;
             case ')': addTok(TK_RPAREN, ")", start, ls, cs); break;
             case '{': addTok(TK_LBRACE, "{", start, ls, cs); break;

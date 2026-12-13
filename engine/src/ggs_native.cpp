@@ -72,15 +72,18 @@ static Value n_print(VM& vm, std::vector<Value>& a) {
 static Value n_createWindow(VM& vm, std::vector<Value>& a) {
     int w = argI(a, 0, 800), h = argI(a, 1, 600);
     std::string t = argS(a, 2, "GoGame");
-    EN.winW = w; EN.winH = h; EN.title = t;
+    EN.title = t;
     if (!EN.createdNow) {
         fbInit(EN.fb, w, h);
-        halInit(w, h, t.c_str());
+        halInit(EN.fb.w, EN.fb.h, t.c_str());
         EN.createdNow = true;
         EN.created = !halIsHeadless();
     } else {
         fbInit(EN.fb, w, h);
     }
+    // 内存受限平台（ESP32）fbInit 可能缩小画布，逻辑坐标跟随实际画布
+    EN.winW = EN.fb.w;
+    EN.winH = EN.fb.h;
     (void)vm;
     return vNull();
 }
@@ -514,7 +517,10 @@ static Value n_backgroundSize(VM& vm, std::vector<Value>& a) {
     double w = EN.bgW, h = EN.bgH;
     if ((w <= 0 || h <= 0) && EN.bgImage >= 0 && EN.bgImage < (int)EN.images.size()) {
         Image* im = EN.images[EN.bgImage];
-        if (im) { if (w <= 0) w = im->w; if (h <= 0) h = im->h; }
+        if (im) {
+            if (w <= 0) w = im->w;
+            if (h <= 0) h = im->h;
+        }
     }
     (void)vm; (void)a;
     Value r = vArr();

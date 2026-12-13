@@ -2,3 +2,5 @@
 /build/
 editor/.external.json
 **/dist/
+misc/edgeprof/
+misc/blocks_view.png

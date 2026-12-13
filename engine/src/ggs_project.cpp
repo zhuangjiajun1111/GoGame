@@ -266,6 +266,9 @@ void showSplash(Engine& e, const ProjCfg& cfg) {
     int w = cfg.winW, h = cfg.winH;
     if (w <= 0 || h <= 0) { w = 800; h = 600; }
     fbInit(e.fb, w, h);
+    // 内存受限平台（ESP32）fbInit 可能缩小画布，局部变量与逻辑坐标都跟随
+    w = e.fb.w;
+    h = e.fb.h;
     if (!halInit(w, h, cfg.title.c_str())) return;
     e.createdNow = true;
     e.created = true;

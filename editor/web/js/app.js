@@ -1586,8 +1586,11 @@
       if (e.key !== 'Enter' || !state.blockly) return;
       const q = this.value.trim();
       if (!q) return;
-      const found = state.blockly.workspace.getTopBlocks(true).filter(function (b) {
-        return (b.getFieldValue('NAME') || '').toLowerCase().indexOf(q.toLowerCase()) >= 0;
+      // 顶层散语句是一条链，只看顶层块会漏掉链里的变量声明；改为在所有块里搜
+      const found = state.blockly.workspace.getAllBlocks(false).filter(function (b) {
+        const hay = ['NAME', 'TEXT', 'CODE', 'V', 'TARGET', 'ATTR', 'FN']
+          .map(function (k) { return b.getFieldValue(k) || ''; }).join(' ').toLowerCase();
+        return hay.indexOf(q.toLowerCase()) >= 0;
       })[0];
       if (found) {
         state.blockly.workspace.centerOnBlock(found.id);

@@ -3,6 +3,26 @@
 #include <cstring>
 
 void fbInit(Framebuffer& fb, int w, int h) {
+#ifdef GG32_MAX_FB_PIXELS
+    // 内存受限平台（ESP32 等）：RGBA8888 帧缓冲 = w*h*4 字节，超出上限就等比缩小，
+    // 避免 new 分配失败触发 abort。缩小后的画布由面板层（Blitter）缩放放大到屏幕。
+    if (GG32_MAX_FB_PIXELS > 0) {
+        long long pixels = (long long)w * (long long)h;
+        if (pixels > GG32_MAX_FB_PIXELS) {
+            double k = std::sqrt((double)GG32_MAX_FB_PIXELS / (double)pixels);
+            int nw = (int)(w * k);
+            int nh = (int)(h * k);
+            if (nw < 1) nw = 1;
+            if (nh < 1) nh = 1;
+            nw &= ~1;   // 对齐到偶数，规避某些面板对奇数的限制
+            nh &= ~1;
+            if (nw < 1) nw = 1;
+            if (nh < 1) nh = 1;
+            w = nw;
+            h = nh;
+        }
+    }
+#endif
     fb.w = w; fb.h = h;
     fb.px.assign((size_t)w * h, 0xFF000000);
 }
@@ -87,7 +107,8 @@ void fbFillCircle(Framebuffer& fb, double cx, double cy, double r, uint32_t c, d
     if (r <= 0) return;
     int y0 = (int)std::floor(cy - r), y1 = (int)std::ceil(cy + r);
     int x0 = (int)std::floor(cx - r), x1 = (int)std::ceil(cx + r);
-    if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
     if (x1 >= fb.w) x1 = fb.w - 1;
     if (y1 >= fb.h) y1 = fb.h - 1;
     double r2 = r * r;

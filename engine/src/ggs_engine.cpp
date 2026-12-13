@@ -1530,7 +1530,12 @@ void Engine::start() {
     if (!compiled || units.empty()) return;
     initVMs();
     running = true;
-    if (fb.w <= 0) fbInit(fb, winW > 0 ? winW : 800, winH > 0 ? winH : 600);
+    if (fb.w <= 0) {
+        fbInit(fb, winW > 0 ? winW : 800, winH > 0 ? winH : 600);
+        // 内存受限平台（ESP32）fbInit 可能等比缩小画布，逻辑坐标需跟随，否则画面错位
+        winW = fb.w;
+        winH = fb.h;
+    }
     if (!createdNow) {
         if (halInit(fb.w, fb.h, title.c_str())) {
             createdNow = true;
